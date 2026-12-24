@@ -1,4 +1,4 @@
-# Reports (snapshot, refreshed 25 Dec 2026 02:23 IST)
+# Reports (snapshot, refreshed 25 Dec 2026 03:51 IST)
 
 - **PLAIN_SUMMARY.md**: start here. What we did and found, in plain language, without tables.
 - **REPORT.md**: the full write-up.
@@ -9,6 +9,7 @@
 - **summary.md**: every results table (all variants, settings, horizons, categories).
 - **convergence.md**: the convergence check for every run.
 - **bcontent.md**: B without pose vs B, A, D, E (when available).
+- **retrieval_nopose.md**: B without pose, the supervised check and the fixes vs E-real, D, B (joint coverage, redundancy, criterion).
 - **figures/**: accuracy-by-horizon plots, example episodes, validation curves, JEDI spread.
 - **proposals/**: follow-up and rerun proposals and the Memory Maze plan with all decisions.
 

@@ -1,3 +1,22 @@
 [02:27:10 IST] start
 scripts/reeval_cov.sh: line 11: $3: unbound variable
 [02:27:20 IST] start
+re-evaluated runs/dec_revisit_B_s1 in 58s
+re-evaluated runs/dec_revisit_B_s2 in 53s
+re-evaluated runs/dec_revisit_D_s0 in 48s
+re-evaluated runs/dec_revisit_D_s1 in 53s
+re-evaluated runs/dec_revisit_D_s2 in 50s
+re-evaluated runs/dec_revisit_E_s0 in 49s
+re-evaluated runs/dec_revisit_E_s1 in 49s
+re-evaluated runs/dec_revisit_E_s2 in 48s
+re-evaluated runs_followup/dec_revisit_Bc_s0 in 49s
+re-evaluated runs_followup/dec_revisit_Bc_s1 in 53s
+re-evaluated runs_followup/dec_revisit_Bc_s2 in 52s
+re-evaluated runs/dec_revisit_E_s0 in 50s
+re-evaluated runs/dec_revisit_E_s1 in 52s
+re-evaluated runs/dec_revisit_E_s2 in 51s
+[02:40:07 IST] existing runs done; waiting for the supervised runs
+re-evaluated runs_followup/dec_revisit_Bs_s0 in 63s
+re-evaluated runs_followup/dec_revisit_Bs_s1 in 89s
+re-evaluated runs_followup/dec_revisit_Bs_s2 in 68s
+[03:50:07 IST] REEVAL_COV_DONE

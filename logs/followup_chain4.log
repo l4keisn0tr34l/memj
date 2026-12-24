@@ -1,3 +1,5 @@
 [01:12:17 IST] waiting for B-content runqueue
 [02:01:26 IST] BCONTENT_FINAL 6/6
 [02:01:26 IST] Bs design: cur-mlp
+[03:45:49 IST] BSUP_DONE 3/3
+[03:45:49 IST] Bu approved: pre-approved by user 25 Dec: tau_min=0.002 <= p25 of utility std on all 3 B-without-pose final checkpoints (0.0025/0.0031/0.0036); warm-up fixed 2000 steps for all seeds; verified 02:17 IST

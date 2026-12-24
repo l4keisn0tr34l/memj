@@ -63,11 +63,15 @@ We also ran a "control" world where remembered squares are secretly changed afte
   - Its preferences are almost flat. It barely prefers any past moment over another, and the 8 moments it picks tend to overlap (similar frames), so together they show less of the maze than 8 random picks would.
   - So in this setup, B's success depends on knowing its position.
   - **Why it fails:** when a separate small "picker" is trained directly to find the right moments from the same internal codes, about 60% of its picks are useful, against about 18% for random. This held on both runs checked so far. The information is there; the model just never learns to use it from its normal training signal.
-- **Fixing lookup without position (running now).** Three separate fixes, each changing one thing, three training runs each:
-  - teaching the picker directly which past moments show the target (a check that this can work inside the model);
+- **Teaching the picker directly, inside the model ("supervised" check): done, all three training runs.**
+  - When the picker is told which past moments show the target, it finds them: about two thirds of its picks are useful (random: under one fifth), and together its 8 picks show 85% of what the target needs (random: 55%).
+  - On one-step predictions this beats random real frames in every run, by about 2 points.
+  - On long imagined walks it helps less: 46% against random real frames' 42%, but it varies a lot between runs (+1, +8 and +3 points). During imagination the model looks things up using its own imagined frames, and its picks get worse (coverage falls from 85% to 65%). With position, picks stay right (98%).
+  - So even a picker that is taught the answer closes only about a fifth of the gap to perfect lookup. Much of what's left seems to come from looking things up with imagined frames rather than real ones.
+- **Two fixes that don't use the answer (running now)**, each changing one thing, three training runs each:
   - teaching the picker from how much each past moment actually improves the prediction;
   - letting the model look softly at all past moments early in training, then narrowing to 8.
-  Results by about midday on 25 December (India time).
+  A fix counts only if it beats random real frames in all three runs by more than the run-to-run variation. Results about 12:00 (first fix) and 13:30–14:00 (second fix) on 25 December, India time.
 - **Long history.** A bigger maze (41 by 41) with a 1,000-step real walk before imagining. This is where looking at everything gets expensive and selective lookup could pay off. Moved to after Memory Maze (about 12 hours).
 - **Memory Maze**, a standard published benchmark (3D mazes seen from the agent's eyes, 1,000-step walks), so our results can be compared with other people's. We have:
   - downloaded the data and checked it;

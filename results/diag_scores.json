@@ -46,5 +46,29 @@
   "mean_top1_prob": 0.027042942121624947,
   "mean_n_candidates": 231.5,
   "uniform_top1_prob": 0.004388582892715931
+ },
+ "dec_revisit_Bs_s0": {
+  "entropy_all_candidates_normalised": 0.8657415509223938,
+  "entropy_selected_k_normalised": 0.9886526465415955,
+  "score_std_across_candidates": 1.5606565475463867,
+  "mean_top1_prob": 0.03721671178936958,
+  "mean_n_candidates": 231.5,
+  "uniform_top1_prob": 0.004388582892715931
+ },
+ "dec_revisit_Bs_s1": {
+  "entropy_all_candidates_normalised": 0.8646892309188843,
+  "entropy_selected_k_normalised": 0.988557755947113,
+  "score_std_across_candidates": 1.579929232597351,
+  "mean_top1_prob": 0.03742135688662529,
+  "mean_n_candidates": 231.5,
+  "uniform_top1_prob": 0.004388582892715931
+ },
+ "dec_revisit_Bs_s2": {
+  "entropy_all_candidates_normalised": 0.8662716746330261,
+  "entropy_selected_k_normalised": 0.9888831973075867,
+  "score_std_across_candidates": 1.5486623048782349,
+  "mean_top1_prob": 0.03682174161076546,
+  "mean_n_candidates": 231.5,
+  "uniform_top1_prob": 0.004388582892715931
  }
 }

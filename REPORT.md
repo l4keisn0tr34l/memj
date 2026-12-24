@@ -558,11 +558,53 @@ Results: `results/scorer_probe_s{0,1,2}.json`.
   well but has low joint coverage, a follow-up with diversity-aware selection (greedy by marginal coverage or
   marginal utility given the items already picked) will be proposed, not run.
 - VRAM rule (user, 25 Dec): if B-util and B-soft2hard don't fit together, run fewer in parallel; never change the
-  batch, model or schedule. The layout used is reported below.
+  batch, model or schedule. The layout used is reported below (two lanes, one seed each).
 - B-util results include a plot of the mean utility (and its std) over training.
 - Bh runs one seed at a time, with Bu in a second lane: Bh's soft phase needs 4.3 GB and 6.4x B's step time
   (measured, `scripts/time_fixes.py`), so two soft phases at once do not fit in 8 GB. Scheduling only.
 - Measured cost per step relative to B without pose: Bu +17%; Bh 6.4x (soft phase), about 1.05x at k = 40, 1x hard.
+
+**VRAM layout used for B-soft2hard and B-util (started 25 Dec 03:45 IST).** Two lanes, one seed at a time in each:
+B-soft2hard seed 0, 1, 2 in turn, and B-util seed 0, 1, 2 in turn. With both soft phase and B-util running, the GPU
+holds 7.0 of 8.2 GB (7.9 GB while the capped re-evaluation also ran). Batch, model and schedule are unchanged.
+Measured speed while sharing: B-soft2hard 2.1 s/step in its soft phase, B-util 0.63 s/step. Corrected estimate: B-util
+done about 11:45-12:00 IST, B-soft2hard about 13:30-14:00 IST (my earlier 11:00-12:00 counted B-soft2hard's soft
+phase too cheaply).
+
+**Bs results (supervised diagnostic; 3 seeds, revisit; done 25 Dec 03:45 IST).** Full tables:
+`results/retrieval_nopose.md` (`scripts/retrieval_report.py`). Memory cells, horizons 1-100, mean ± std over seeds:
+
+| | free-run | teacher-forced | free-run: precision vs covering set / joint coverage | teacher-forced: same |
+|---|---|---|---|---|
+| B without pose | 36.1 ± 1.0 | 56.2 ± 0.1 | 19.9 / 41.4 | 14.6 / 31.1 |
+| Bs | 45.6 ± 2.4 | 58.8 ± 0.0 | 48.4 / 64.9 | 67.2 / 84.9 |
+| E-real | 42.0 ± 0.5 | 56.6 ± 0.2 | 18.8 / 54.2 | 18.5 / 54.8 |
+| E | 40.4 ± 0.3 | 56.6 ± 0.2 | 18.5 / 54.9 | 18.5 / 54.8 |
+| B (pose) | 61.2 ± 0.3 | 64.5 ± 0.1 | 82.5 / 98.3 | 83.4 / 98.4 |
+| D | 60.8 ± 0.4 | 65.5 ± 0.1 | 70.2 / 100 | 70.2 / 100 |
+
+- Per seed, free-run Bs − E-real: +2.5 / +7.5 / +0.8 pp; teacher-forced: +2.5 / +2.3 / +1.9 pp. Bs − B without pose,
+  free-run: +8.2 / +14.1 / +6.2 pp.
+- With the ranking loss the scorer finds covering steps: 67% teacher-forced (frozen-checkpoint study: 60.7%), joint
+  coverage 85%. Teacher-forced memory accuracy beats E-real in every seed.
+- In free-running the picks get worse: joint coverage falls from 85% to 65%, covering-set precision from 67% to 48%.
+  B with pose keeps 98% in both. Across seeds, free-run accuracy follows free-run coverage (63% / 70% / 61% coverage
+  gives +2.5 / +7.5 / +0.8 pp over E-real). This fits the z-hat gap (4.4): a content query built from generated
+  latents matches real keys less well. It does not prove it.
+- Bs closes 19% of the gap from E-real to D in free-running (45.6 against 42.0 and 60.8).
+- Under the success criterion, Bs itself would not count: it beats E-real in all 3 seeds, but seed 2 (+0.8 pp) is
+  inside the spread (2.4 pp). Bs is a diagnostic, not a fix, so this only calibrates the bar.
+- Scores stay nearly flat (entropy over all candidates 0.87, top-1 probability 0.037). The ranking loss sets the
+  order, and with hard top-8 the order is what decides the picks.
+- Redundancy is not a clean failure signal. D and B with pose pick latents as similar to each other (cosine 0.32-0.34)
+  as Bs does (0.32-0.37), because useful steps tend to show the same region. E picks dissimilar ones (0.12-0.19).
+  Joint coverage separates the variants; redundancy does not.
+
+**Decisions of mine on the criterion, for approval:**
+- "Seed spread" = the larger of the two variants' standard deviation over the 3 seeds (population std), compared
+  with each per-seed paired difference X − E-real (same seed number = same data order and initialisation).
+- The gap toward Bs, (X − E-real) / (Bs − E-real), divides by only 3.6 pp, which is itself noisy (+0.8 to +7.5 per
+  seed). I will report it, but the ratio toward D is the more stable of the two.
 
 **Memory Maze data fallback (user, 25 Dec).** If Google Drive still blocks the remaining train parts when the Memory
 Maze timing test is due, the study uses the trajectories already extracted and checked (currently 11,600, parts

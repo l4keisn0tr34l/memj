@@ -37,7 +37,7 @@ def smooth(x, n=5):
 
 def main():
     runs = sys.argv[1:] or sorted(glob.glob("runs_followup/dec_revisit_Bu_s*"))
-    out = "reports/figures/butil_utility_over_training.png"
+    out = "figures/butil_utility_over_training.png"  # copied into reports/ by refresh_reports.sh
     if os.environ.get("PLOT_OUT"):
         out = os.environ["PLOT_OUT"]
     fig, axes = plt.subplots(2, len(runs), figsize=(4.2 * len(runs), 6.4), sharex=True, sharey="row", squeeze=False)

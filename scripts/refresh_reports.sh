@@ -6,6 +6,8 @@ rm -rf reports && mkdir -p reports/figures reports/proposals
 cp REPORT.md PLAIN_SUMMARY.md reports/
 cp results/summary.md results/convergence.md reports/
 [ -f results/bcontent.md ] && cp results/bcontent.md reports/ || true
+[ -f results/retrieval_nopose.md ] && cp results/retrieval_nopose.md reports/ || true
+cp results/scorer_probe_s*.json results/util_scale.json reports/ 2>/dev/null || true
 cp -r figures/. reports/figures/
 cp FOLLOWUP_PROPOSAL.md JEPA_JEDI_RERUN_PROPOSAL.md GRID_LATENT_MATCH_PROPOSAL.md GRID_BC_SUPERVISED_PROPOSAL.md GRID_RETRIEVAL_FIXES_PROPOSAL.md MEMORY_MAZE_PLAN.md reports/proposals/
 cat > reports/README.md <<MD
@@ -20,6 +22,7 @@ cat > reports/README.md <<MD
 - **summary.md**: every results table (all variants, settings, horizons, categories).
 - **convergence.md**: the convergence check for every run.
 - **bcontent.md**: B without pose vs B, A, D, E (when available).
+- **retrieval_nopose.md**: B without pose, the supervised check and the fixes vs E-real, D, B (joint coverage, redundancy, criterion).
 - **figures/**: accuracy-by-horizon plots, example episodes, validation curves, JEDI spread.
 - **proposals/**: follow-up and rerun proposals and the Memory Maze plan with all decisions.
 
