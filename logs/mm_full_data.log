@@ -26,3 +26,64 @@ To: /mnt/d/memory_maze_raw/9x9/train-part2.zip
 {"part": "part2", "n": 2900, "seconds": 249, "c_free_gb": 121.6}
 [18:18:10] verified and deleted /mnt/d/memory_maze_raw/9x9/train-part2.zip (D: free 33.2 GB, C: free 121.6 GB)
 [18:18:10] download part3 (D: free 33.2 GB)
+To: /mnt/d/memory_maze_raw/9x9/train-part3.zip
+
+[18:34:44] extract part3 (C: free 120.6 GB)
+[part3] 500/2900 (43s, C: free 119.9 GB)
+[part3] 1000/2900 (85s, C: free 117.5 GB)
+[part3] 1500/2900 (127s, C: free 115.9 GB)
+[part3] 2000/2900 (169s, C: free 114.0 GB)
+[part3] 2500/2900 (217s, C: free 112.8 GB)
+multiprocessing.pool.RemoteTraceback: 
+"""
+Traceback (most recent call last):
+  File "/usr/lib/python3.12/multiprocessing/pool.py", line 125, in worker
+    result = (True, func(*args, **kwds))
+                    ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/multiprocessing/pool.py", line 48, in mapstar
+    return list(map(*args))
+           ^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/pilot_mm/data.py", line 71, in _extract
+    raw = z.read(member)
+          ^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/zipfile/__init__.py", line 1606, in read
+    return fp.read()
+           ^^^^^^^^^
+  File "/usr/lib/python3.12/zipfile/__init__.py", line 1000, in read
+    buf += self._read1(self.MAX_N)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/zipfile/__init__.py", line 1082, in _read1
+    data += self._read2(n - len(data))
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/zipfile/__init__.py", line 1130, in _read2
+    data = self._fileobj.read(n)
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/zipfile/__init__.py", line 833, in read
+    data = self._file.read(n)
+           ^^^^^^^^^^^^^^^^^^
+OSError: [Errno 12] Cannot allocate memory
+"""
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/aarnav/attjep/pilot_mm/data.py", line 177, in <module>
+    main()
+  File "/home/aarnav/attjep/pilot_mm/data.py", line 162, in main
+    extract_part(a.zip, a.part, a.workers, a.min_free_gb)
+  File "/home/aarnav/attjep/pilot_mm/data.py", line 135, in extract_part
+    for i, (name, lab) in enumerate(pool.imap(_extract, jobs, chunksize=4)):
+  File "/usr/lib/python3.12/multiprocessing/pool.py", line 423, in <genexpr>
+    return (item for chunk in result for item in chunk)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.12/multiprocessing/pool.py", line 873, in next
+    raise value
+OSError: [Errno 12] Cannot allocate memory
+[18:38:27] MM_EXTRACT_FAILED part3 rc=1 (zip kept)
+[18:39:20] part0 already done
+[18:39:20] part1 already done
+[18:39:20] part2 already done
+[18:39:20] extract part3 (C: free 107.5 GB)
+[part3] 500/2900 (35s, C: free 107.5 GB)

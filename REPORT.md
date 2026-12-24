@@ -312,7 +312,7 @@ and B's memory therefore mix two latent spaces in the decoder version too; retri
 - (a) JEPA/JEDI design details listed in 2.5 (regulariser weights, EMA schedule, encoder-output LayerNorm, x0-prediction, probe recipe). Also: the JEDI denoiser is conditioned on the predictor's output features (the transformer that reads the window and, for B/D/E, cross-attends to the retrieved latents), not on the raw window and retrieved latents directly.
 - (b) C and G use incremental training rollouts, which are mathematically identical (tested).
 - (c) Three decoder control runs resumed from checkpoints after a reboot (D s1 from step 8000, E s1 from 4000, F s1 from 2000), with optimiser and RNG states restored.
-- (d) A robustness change to `pilot/train.py` at 01:33 UTC on Dec 24 (a retry after a finished training goes straight to evaluation). Three JEPA seed-0 runs (A, B, D) started under the old code, all others under the new; no run used the new path, so the computation is identical.
+- (d) A robustness change to `pilot/train.py` at 07:03 IST on Dec 24 (a retry after a finished training goes straight to evaluation). Three JEPA seed-0 runs (A, B, D) started under the old code, all others under the new; no run used the new path, so the computation is identical.
 - (e) All timings were measured with 3 runs sharing one GPU.
 - (f) Total parameter counts differ between architectures (decoder 3.35–3.46M, JEPA 2.90–3.02M, JEDI 4.48–4.59M, all within the 1–5M range); within an architecture, variants are matched to within 5%.
 

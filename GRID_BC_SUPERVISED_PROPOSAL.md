@@ -47,17 +47,17 @@ Train only qnet/knet with the ranking loss on the frozen final B-without-pose ch
 
 ## Schedule (nothing reordered until the user chooses)
 
-Current timeline (estimates, UTC):
-- B-content finishes about 20:45 (02:15 IST Dec 25).
-- Long history takes about 12 h, to about 09:00 UTC (14:30 IST) Dec 25.
+Current timeline (estimates, IST):
+- B-content finishes about 02:15 Dec 25.
+- Long history takes about 12 h, to about 14:30 Dec 25.
 - The Memory Maze timing test follows.
 
 **(a) Before the long-history run**, right after B-content:
 - Long history and everything after it shift by about 1 h (1 seed) or 2 h (3 seeds).
-- Results about 21:45–22:45 UTC Dec 24.
+- Results about 03:15–04:15 Dec 25.
 
 **(b) After the long-history run**, before the Memory Maze timing test:
 - Long-history results stay on schedule. The Memory Maze timing test and everything after it shift by the same 1–2 h.
-- Results about 10:00–11:00 UTC Dec 25.
+- Results about 15:30–16:30 Dec 25.
 
 Either way the total delay to Memory Maze is the same. (a) gives this answer about 12 h sooner; (b) gives the long-history results 1–2 h sooner. Neither can run in parallel with long history without contaminating its time and VRAM measurements.
