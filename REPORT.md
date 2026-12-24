@@ -402,16 +402,57 @@ tests/test_models.py::test_free_running_ignores_test_segment_observations[jedi-G
   jointly on detached features; objects MSE = squared Euclidean distance per object (grid units^2), mean
   over objects.
 
-## 4.3 Choices I made that still need the user's approval
-- Image MSE on pixels scaled to [0, 1], mean over pixels and channels.
-- View probe: tile outputs in global coordinates (81 logits), loss only on ray-cast-visible tiles. Object k
-  "in view" = its tile is ray-cast visible; presence by BCE, position (targets_vec) by MSE when present.
-- Map probe trained on filtered states of the training split (steps sampled uniformly), evaluated on eval
-  trajectories, steps 500-1000, as in the paper.
-- Per-frame autoencoder baseline: 3 seeds, 50k steps, batch 8 trajectories, reconstructs the same number
-  of frames per step as the world models decode (1,536).
-- Probe plateau criterion: validation accuracy over the last 2k of 10k steps improves by < 0.2 pp.
-- How the view probe reads predicted frames (open question sent to the user, see 4.4).
+### Approved by the user (2026-12-24, second round)
+- Full 9x9 training set (29k), same 50k steps. Conditions: stop and ask if C: free space drops below 25 GB
+  at any point; report the drive type and measure data-loading throughput in the timing test; 15x15 data on E:.
+- View-probe re-encoding (option a) rejected: re-encoding through each variant's own encoder makes blur
+  robustness a confound. Main metric instead: ONE shared, fixed pixel-space judge (small CNN) trained on
+  real frames of the training split + agent_pos + agent_dir; predicts wall/free per visible tile, object
+  in view and agent-centred position. Applied to every variant's decoded predicted frames. Report its
+  accuracy on held-out real frames (ceiling) and on one-step teacher-forced decoded predictions (blur cost).
+  Secondary: probe on z applied to z-hat (option b), with transfer measured on one-step predictions.
+  Option c (current-frame reconstruction loss) rejected.
 
-## 4.4 Open
-- Pose input: after B-content results. Full 29k training set: proposed. View-probe input for predicted frames.
+## 4.3 Choices I made that still need the user's approval
+1. Image loss: MSE on pixels scaled to [0, 1], mean over pixels and channels.
+2. Judge architecture: the same CNN layout as the world-model encoder (4 conv 4x4 stride 2,
+   32-64-128-256), flatten, concat agent_pos (scaled to [-1, 1]) + agent_dir, MLP 2x512 (LayerNorm, ELU);
+   ~1.6M params. One judge, one seed, trained once, then frozen for all variants.
+3. Judge training: Adam 3e-4, batch 256 frames sampled uniformly from training-split trajectories and steps,
+   20k steps; ceiling measured on the 1k eval trajectories (real frames). Plateau: < 0.2 pp gain over the
+   last 2k steps.
+4. Judge / view-probe targets: wall/free for the 81 tiles in global coordinates, loss only on ray-cast-visible
+   tiles. Object k in view = its tile is ray-cast visible; presence by BCE; position (targets_vec, tile units)
+   by MSE only when present. On predicted frames the judge gets the TRUE agent_pos / agent_dir of that step.
+5. z-probe (secondary, option b) uses the same targets as the judge.
+6. Map probe: trained on filtered states of the training split (steps sampled uniformly), evaluated on the
+   eval trajectories, steps 500-1000, as in the paper.
+7. Per-frame autoencoder baseline: 3 seeds, 50k steps, batch 8 trajectories, reconstructs 1,536 frames
+   per step (as many as the world models decode).
+8. Probe plateau criterion: validation accuracy improves by < 0.2 pp over the last 2k of 10k steps.
+9. Data: 5k subset = first 5,000 trajectories by sorted file name; files decoded in data-loader workers
+   (no decompressed copy; it would be ~360 GB for 29k).
+10. Ray-cast labels stored per trajectory; categories and oracle D computed from them at evaluation time.
+
+## 4.4 Diagnostic before training: z-hat vs z on the grid (decoder version, revisit, 3 seeds; CPU, no training)
+What goes into the history during rollouts and free-running on the grid: z-hat = head(h_t), the predicted
+latent itself, not a re-encoded prediction (pilot/train.py rollout loss; pilot/evaluate.py free-run).
+Memory Maze is coded the same way unless the user decides otherwise. One-step teacher-forced predictions on
+100 test episodes (pilot/diag_zhat.py, results/diag_zhat.json):
+
+| variant | cos(z-hat, z) | L2(z-hat, z) | L2 consecutive frames | L2 different frames | L2(z-hat, z) / L2 different | decoder acc on z-hat | decoder acc on real z |
+|---|---|---|---|---|---|---|---|
+| A | 0.48 | 17.3 | 14.2 | 18.7 | 0.93 | 92.5% | 58.3% |
+| B | 0.47 | 17.0 | 14.7 | 19.5 | 0.87 | 93.3% | 57.6% |
+| C | 0.49 | 16.1 | 13.9 | 18.5 | 0.87 | 93.0% | 60.4% |
+| D | 0.46 | 17.6 | 15.7 | 20.9 | 0.84 | 93.3% | 57.7% |
+| E | 0.46 | 17.4 | 14.3 | 19.1 | 0.91 | 92.1% | 56.7% |
+| G | 0.29 | 20.2 | 9.8 | 14.4 | 1.40 | 92.1% | 45.3% |
+
+z-hat and the real latent of the same frame are nearly as far apart as latents of two different frames, and
+further apart than consecutive frames. The decoder (trained only on z-hat) reads real z at 57-60% cell accuracy
+(45% for G). So on the grid, free-run histories and B's memory mix two latent spaces (real z for the prefix,
+z-hat for generated steps); B's free-run query comes from z-hat tokens, its prefix keys from real z.
+
+## 4.5 Open
+- Pose input: after B-content results. z-hat / z gap: how to handle in Memory Maze (sent to the user).

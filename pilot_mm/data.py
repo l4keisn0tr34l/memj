@@ -109,7 +109,61 @@ def prepare(split: str, zips: list[str], n: int | None, workers: int):
     return stats
 
 
+def c_free_gb() -> float:
+    st = os.statvfs("/mnt/c")
+    return st.f_bavail * st.f_frsize / 1e9
+
+
+class DiskStop(RuntimeError):
+    pass
+
+
+def extract_part(zpath: str, part: str, workers: int, min_free_gb: float):
+    """Extract every trajectory of one training part to ROOT/train (CRC-checked by zipfile on read; each file
+    must load with the expected image shape), write labels for the part, return the member count.
+    Stops (DiskStop) if C: free space falls below min_free_gb (the WSL disk file lives on C: and only grows)."""
+    out_dir = os.path.join(ROOT, "train")
+    os.makedirs(out_dir, exist_ok=True)
+    with zipfile.ZipFile(zpath) as z:
+        members = sorted(m for m in z.namelist() if m.endswith(".npz"))
+    jobs = [(zpath, m, os.path.join(out_dir, os.path.basename(m))) for m in members]
+    if c_free_gb() < min_free_gb:
+        raise DiskStop(f"C: free {c_free_gb():.1f} GB < {min_free_gb} GB before {part}")
+    t0 = time.time()
+    labs, names = [], []
+    with Pool(workers) as pool:
+        for i, (name, lab) in enumerate(pool.imap(_extract, jobs, chunksize=4)):
+            names.append(name); labs.append(lab)
+            if (i + 1) % 100 == 0:
+                free = c_free_gb()
+                if free < min_free_gb:
+                    pool.terminate()
+                    raise DiskStop(f"C: free {free:.1f} GB < {min_free_gb} GB during {part} ({i + 1}/{len(jobs)})")
+            if (i + 1) % 500 == 0:
+                print(f"[{part}] {i + 1}/{len(jobs)} ({time.time() - t0:.0f}s, C: free {c_free_gb():.1f} GB)", flush=True)
+    assert len(names) == len(members) == len(set(names))
+    keys = list(labs[0].keys())
+    np.savez_compressed(os.path.join(ROOT, f"train_labels_{part}.npz"), names=np.array(names),
+                        **{k: np.stack([l[k] for l in labs]) for k in keys})
+    with open(os.path.join(ROOT, f"train_files_{part}.txt"), "w") as f:
+        f.write("\n".join(names) + "\n")
+    print(json.dumps({"part": part, "n": len(names), "seconds": round(time.time() - t0),
+                      "c_free_gb": round(c_free_gb(), 1)}), flush=True)
+    return len(names)
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "extract_part":
+        ap = argparse.ArgumentParser()
+        ap.add_argument("cmd"); ap.add_argument("--zip", required=True); ap.add_argument("--part", required=True)
+        ap.add_argument("--workers", type=int, default=3); ap.add_argument("--min_free_gb", type=float, default=25.0)
+        a = ap.parse_args()
+        try:
+            extract_part(a.zip, a.part, a.workers, a.min_free_gb)
+        except DiskStop as e:
+            print("MM_DISK_STOP", e, flush=True)
+            sys.exit(3)
+        return
     ap = argparse.ArgumentParser()
     ap.add_argument("--split", required=True, choices=["train", "eval"])
     ap.add_argument("--zips", nargs="+", required=True)
