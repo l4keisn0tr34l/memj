@@ -506,7 +506,7 @@ Results: `results/scorer_probe_s{0,1,2}.json`.
 
   B-ctx gains +0.6 / +0.7 / +0.7 pp in covering-set precision. The current design's seed spread is 0.35 pp (std),
   or 0.7 pp (range). But B-ctx is lower in all 3 seeds on precision against D's set (-0.8 to -1.1 pp) and on
-  weighted coverage (-0.2 to -0.4 pp). Not queued; awaiting the user's decision.
+  weighted coverage (-0.2 to -0.4 pp). **User (25 Dec): B-ctx is left out of the grid runs.**
 - B-ctxkey: dropped (frozen study: no gain at 2.6x the scorer's cost).
 - Success criterion (revised by the user, 25 Dec; applies to B-util, B-soft2hard, B-ctx and B-best): a fix "helps"
   only if it beats **E-real** (random real memories) on free-run memory accuracy in all 3 seeds, by more than the seed
@@ -549,13 +549,17 @@ Results: `results/scorer_probe_s{0,1,2}.json`.
   | seed 2 | 0.0019 | 0.0036 | 0.0082 |
 
   0.002 is below the 25th percentile in every seed, so it only bites when the utilities are flat. Both conditions
-  hold, so the B-util runs were released (02:17 IST) without a further round.
+  hold, so the B-util runs were released (02:17 IST) without a further round. **Approved by the user (25 Dec):
+  tau_min = 0.002, the fixed 2,000-step warm-up and the NaN fix.**
 - Bug found and fixed before any B-util run: a row without 16 valid candidates gave an inf KL term, and inf x 0
   gives NaN, which would have corrupted the loss once it switched on. Regression test added. The supervised runs use
   a different, already-masked loss; their logs are finite.
 - B-util stays a one-change test (individual utilities, plain top-8, no diversity term; user, 25 Dec). If it ranks
   well but has low joint coverage, a follow-up with diversity-aware selection (greedy by marginal coverage or
   marginal utility given the items already picked) will be proposed, not run.
+- VRAM rule (user, 25 Dec): if B-util and B-soft2hard don't fit together, run fewer in parallel; never change the
+  batch, model or schedule. The layout used is reported below.
+- B-util results include a plot of the mean utility (and its std) over training.
 - Bh runs one seed at a time, with Bu in a second lane: Bh's soft phase needs 4.3 GB and 6.4x B's step time
   (measured, `scripts/time_fixes.py`), so two soft phases at once do not fit in 8 GB. Scheduling only.
 - Measured cost per step relative to B without pose: Bu +17%; Bh 6.4x (soft phase), about 1.05x at k = 40, 1x hard.

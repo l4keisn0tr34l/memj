@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
 # Re-evaluate retrieval runs (revisit) to add joint coverage and redundancy (user, 25 Dec). Same checkpoints, same
-# seeds; writes result_cov.json (E-real: result_ereal_cov.json) and never touches result.json. Waits for the
-# supervised (Bs) runs to finish because the GPU has no free memory while they train.
+# seeds; writes result_cov.json (E-real: result_ereal_cov.json) and never touches result.json. VRAM-capped at 15%
+# (about 1.2 GB) so it can only fail itself, never squeeze the training runs. The supervised (Bs) runs are done last,
+# once they have finished.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 ts() { TZ=Asia/Kolkata date +%H:%M:%S; }
-while ! grep -q BSUP_DONE logs/followup_chain4.log; do sleep 30; done
+export PILOT_EVAL_MEM_FRAC=0.15
 echo "[$(ts) IST] start"
-R="runs/dec_revisit_B_s0 runs/dec_revisit_B_s1 runs/dec_revisit_B_s2 runs/dec_revisit_D_s0 runs/dec_revisit_D_s1 runs/dec_revisit_D_s2
-   runs/dec_revisit_E_s0 runs/dec_revisit_E_s1 runs/dec_revisit_E_s2 runs_followup/dec_revisit_Bc_s0 runs_followup/dec_revisit_Bc_s1
-   runs_followup/dec_revisit_Bc_s2 runs_followup/dec_revisit_Bs_s0 runs_followup/dec_revisit_Bs_s1 runs_followup/dec_revisit_Bs_s2"
-for r in $R; do
-  [ -f $r/result_cov.json ] || .venv/bin/python -m pilot.evaluate $r --out_name result_cov.json || echo "FAILED $r"
-done
-for s in 0 1 2; do
-  r=runs/dec_revisit_E_s$s
-  [ -f $r/result_ereal_cov.json ] || .venv/bin/python -m pilot.evaluate $r --real_only --out_name result_ereal_cov.json || echo "FAILED $r ereal"
-done
+ev() { [ -f $1/$2 ] || .venv/bin/python -m pilot.evaluate $1 --out_name $2 ${3:-} || echo "FAILED $1 $2"; }
+for r in runs/dec_revisit_{B,D,E}_s{0,1,2} runs_followup/dec_revisit_Bc_s{0,1,2}; do ev $r result_cov.json; done
+for s in 0 1 2; do ev runs/dec_revisit_E_s$s result_ereal_cov.json --real_only; done
+echo "[$(ts) IST] existing runs done; waiting for the supervised runs"
+while ! grep -q BSUP_DONE logs/followup_chain4.log; do sleep 30; done
+for s in 0 1 2; do ev runs_followup/dec_revisit_Bs_s$s result_cov.json; done
 echo "[$(ts) IST] REEVAL_COV_DONE"

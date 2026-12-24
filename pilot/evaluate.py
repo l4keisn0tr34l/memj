@@ -310,6 +310,9 @@ def main():
     global REAL_ONLY_RETRIEVAL, REAL_ENCODER
     REAL_ONLY_RETRIEVAL, REAL_ENCODER = args.real_only, args.real_encoder
     dev = torch.device("cuda")
+    frac = float(os.environ.get("PILOT_EVAL_MEM_FRAC", "0"))
+    if frac > 0:   # cap this process so a re-evaluation can only fail itself, never squeeze running training jobs
+        torch.cuda.set_per_process_memory_fraction(frac, 0)
     for rdir in args.runs:
         res_path = os.path.join(rdir, "result.json")
         old = json.load(open(res_path))
