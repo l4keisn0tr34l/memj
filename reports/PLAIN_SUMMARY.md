@@ -60,13 +60,13 @@ We also ran a "control" world where remembered squares are secretly changed afte
 - **Lookup without position ("B-content"): done, all three training runs.**
   - Without position, the learned lookup is slightly *worse* than random picks: about 36% against random's 40%, worse in every run.
   - It still beats no memory at all (36% against 18%), but only because having any real past frames helps. Random picks of real past frames give 42%.
-  - Its preferences are almost flat. It barely prefers any past moment over another, and the 8 moments it picks tend to overlap (similar frames), so together they show less of the maze than 8 random picks would.
+  - Its preferences are almost flat. It barely prefers any past moment over another, and the 8 moments it picks together show less of what the target needs than 8 random picks would (41% against 55%).
   - So in this setup, B's success depends on knowing its position.
   - **Why it fails:** when a separate small "picker" is trained directly to find the right moments from the same internal codes, about 60% of its picks are useful, against about 18% for random. This held on both runs checked so far. The information is there; the model just never learns to use it from its normal training signal.
 - **Teaching the picker directly, inside the model ("supervised" check): done, all three training runs.**
   - When the picker is told which past moments show the target, it finds them: about two thirds of its picks are useful (random: under one fifth), and together its 8 picks show 85% of what the target needs (random: 55%).
   - On one-step predictions this beats random real frames in every run, by about 2 points.
-  - On long imagined walks it helps less: 46% against random real frames' 42%, but it varies a lot between runs (+1, +8 and +3 points). During imagination the model looks things up using its own imagined frames, and its picks get worse (coverage falls from 85% to 65%). With position, picks stay right (98%).
+  - On long imagined walks it helps less: 46% against random real frames' 42%, but it varies a lot between runs (+3, +8 and +1 points). During imagination the model looks things up using its own imagined frames, and its picks get worse (coverage falls from 85% to 65%). With position, picks stay right (98%).
   - So even a picker that is taught the answer closes only about a fifth of the gap to perfect lookup. Much of what's left seems to come from looking things up with imagined frames rather than real ones.
 - **Two fixes that don't use the answer (running now)**, each changing one thing, three training runs each:
   - teaching the picker from how much each past moment actually improves the prediction;

@@ -450,9 +450,13 @@ Control setting: all of B without pose, B, A, D, E within 15.2-16.7% free-runnin
   (B: 0.61). Mean top-1 probability is 0.027 (B: 0.49). The softmax weights are almost uniform, so the predictor
   gets little gradient signal about which item mattered.
 - Why it is below random, not just at random: the frozen-checkpoint study (3.4) shows its own picks cover only 26-33%
-  of the target's memory cells (weighted coverage), against 55% for random picks. Its 8 items overlap: they are
-  similar, redundant steps. This also explains its 98.7% real share. It tends to pick prefix steps, which by itself
-  should help (E-real beats E by 1.6 pp), but the redundancy costs more.
+  of the target's memory cells (weighted coverage), against 55% for random picks. Measured joint coverage over all
+  targets agrees: 41% free-running and 31% teacher-forced, against 55% for E. So its 8 items show less of the target
+  together than 8 random ones. It also tends to pick prefix steps (98.7% real share), which by itself should help
+  (E-real beats E by 1.6 pp), but the low coverage costs more. (Corrected 25 Dec after measuring redundancy: its picks
+  are more similar to each other than D's in teacher-forced mode, cosine 0.42-0.50 against 0.32-0.35, but not
+  consistently in free-running, 0.32-0.44 against 0.32-0.34. Low coverage is the established cause; overlap is only
+  partly supported.)
 - The latents do contain the information. A scorer trained directly on the frozen latents finds covering steps 60%
   of the time (random 18.5%). The failure is in the end-to-end learning signal, not in the representation.
 
@@ -464,7 +468,7 @@ Control setting: all of B without pose, B, A, D, E within 15.2-16.7% free-runnin
 - But the z-hat gap is not the main cause here. B without pose is already at chance in teacher-forced mode (precision
   2.3%, equal to E on accuracy), where queries are real latents.
 - The extra free-running deficit against E (-4.3 pp, against -0.4 pp teacher-forced) is consistent with the gap
-  making a poor scorer slightly worse. It is also consistent with the redundancy effect compounding over the rollout.
+  making a poor scorer slightly worse. It is also consistent with low coverage compounding over the rollout.
   These results cannot separate the two. The planned grid latent-matching rerun (A, B, D, B without pose with option
   3) would test the first.
 ## 3.3 Long history (41x41 map, 1,000-step prefix, 25 age buckets; A, B, C, D): moved to after Memory Maze (user, 25 Dec)
@@ -603,6 +607,8 @@ phase too cheaply).
 **Decisions of mine on the criterion, for approval:**
 - "Seed spread" = the larger of the two variants' standard deviation over the 3 seeds (population std), compared
   with each per-seed paired difference X − E-real (same seed number = same data order and initialisation).
+  Population std over 3 seeds runs low. An alternative is the std of the 3 paired differences themselves; for Bs
+  that is 2.8 pp instead of 2.4 pp, and the verdict is the same.
 - The gap toward Bs, (X − E-real) / (Bs − E-real), divides by only 3.6 pp, which is itself noisy (+0.8 to +7.5 per
   seed). I will report it, but the ratio toward D is the more stable of the two.
 
