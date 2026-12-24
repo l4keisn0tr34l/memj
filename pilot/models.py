@@ -181,7 +181,7 @@ class WindowPredictor(nn.Module):
         self.dq = dq
         self.rank_info = None   # Bs/Bu training only: scores with detached inputs, for the scorer-only losses
         self.k_train = None     # Bh training only: number of kept candidates this step (None = hard k, as in B)
-        self.step_frac = 0.0    # training progress (set by the train loop; used by Bu's warm-up cap)
+        self.train_step = 0     # training step (set by the train loop; Bu's fixed warm-up)
 
     def set_content_design(self, q_from="cur", k_from="mem", mlp=True):
         """Bs only: query from 'cur' (z_t + a_t) or 'win' (mean of the window's pose-free tokens); keys from
@@ -476,10 +476,6 @@ class WorldModel(nn.Module):
         self.arch, self.variant, self.W, self.k = arch, variant, W, k
         self.encoder = Encoder(out_norm=arch != "dec")
         self.predictor = build_predictor(variant, W, k)
-        if variant == "Bu":   # B-util warm-up state (saved with the checkpoint, so it survives a resume)
-            self.predictor.register_buffer("util_ema", torch.zeros(()))
-            self.predictor.register_buffer("util_on", torch.zeros((), dtype=torch.bool))
-            self.predictor.register_buffer("util_on_frac", torch.full((), -1.0))
         if variant == "Bs":
             q, kf, mlp = BS_DESIGN.split("-")[0], ("nbr" if BS_DESIGN.endswith("nbr") else "mem"), "-lin" not in BS_DESIGN
             self.predictor.set_content_design(q, kf, mlp)

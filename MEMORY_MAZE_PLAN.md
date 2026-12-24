@@ -154,3 +154,12 @@ Round 6 (2026-12-24)
 2. If any B-content run crashes or slows sharply while E-real runs: tell the user; resume, don't restart.
    (Checked: E-real finished for all 6 E runs; B-content seeds 1 unaffected, 0.27-0.34 s/step.)
 3. Proposal (not started): grid diagnostic "B-nopose-supervised" (GRID_BC_SUPERVISED_PROPOSAL.md).
+
+## Pose decision (user, 25 Dec 2026, after B-content)
+- agent_pos and agent_dir are input to every variant (main runs), plus the variant "B without pose in the retrieval
+  query and keys", 3 seeds.
+- Note in the report: published Memory Maze models get no pose, so absolute numbers aren't directly comparable.
+- Extra variants planned after the grid retrieval fixes: B-best and the single best fix, both without pose, 3 seeds
+  each (only if they qualify under the E-real criterion).
+- Data fallback if Drive keeps blocking: use the 11,600 extracted trajectories, the same 50k steps and the same 500
+  validation trajectories; never change the training set mid-run.

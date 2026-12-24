@@ -1,0 +1,1 @@
+pre-approved by user 25 Dec: tau_min=0.002 <= p25 of utility std on all 3 B-without-pose final checkpoints (0.0025/0.0031/0.0036); warm-up fixed 2000 steps for all seeds; verified 02:17 IST

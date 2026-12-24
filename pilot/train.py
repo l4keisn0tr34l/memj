@@ -33,8 +33,7 @@ RECIPE = dict(
     # Bs (B-nopose-supervised diagnostic) only: ranking-loss weight (user-approved 1.0)
     rank_w=1.0,
     # Bu (B-util) only: utility-KL loss (proposal values, see GRID_RETRIEVAL_FIXES_PROPOSAL.md)
-    util_w=1.0, util_targets=4, util_rand=8, util_tau_min=0.002, util_warm_thr=0.005, util_warm_ema=0.99,
-    util_warm_cap=0.2,
+    util_w=1.0, util_targets=4, util_rand=8, util_tau_min=0.002, util_warm_steps=2000,
     # Bh (B-soft2hard) only: soft over all candidates until soft_end, geometric anneal to k until hard_from
     soft_end=0.2, hard_from=0.5,
 )
@@ -170,17 +169,11 @@ def compute_loss(model, batch, rng, R, gen):
         loss = loss + R["rank_w"] * loss_rank
         logs["loss_rank"] = loss_rank.item()
     if util is not None:
-        # warm-up: the KL loss switches on once memory is used (100-step EMA of the best-of-16 single-item utility
-        # > util_warm_thr), at the latest at util_warm_cap of training; the state is in predictor buffers (resume-safe).
-        lu, ul, umean = util
+        # warm-up (user, 25 Dec): fixed step count, identical across seeds; utilities are logged from step 0
+        lu, ul, _ = util
         logs.update(ul)
-        if umean is not None:
-            pred.util_ema.mul_(R["util_warm_ema"]).add_((1 - R["util_warm_ema"]) * umean.float())
-        on = bool(pred.util_on.item()) or pred.util_ema.item() > R["util_warm_thr"] or pred.step_frac >= R["util_warm_cap"]
-        if on and not pred.util_on.item():
-            pred.util_on.fill_(True)
-            pred.util_on_frac.fill_(pred.step_frac)
-        logs["util_ema"], logs["util_on"] = pred.util_ema.item(), float(on)
+        on = pred.train_step >= R["util_warm_steps"]
+        logs["util_on"] = float(on)
         if on:
             loss = loss + R["util_w"] * lu
     if model.arch != "dec":
@@ -251,11 +244,12 @@ def utility_loss(model, batch, H, t, info, ri, R, gen):
         logs = {"util_mean": uv.mean().item(), "util_top8": uv[:, :k].mean().item(), "util_rand": uv[:, k:].mean().item(),
                 "util_best": uv.max(1).values.mean().item(), "util_std": sd[valid].mean().item(), "util_tau_floored": (sd[valid] < R["util_tau_min"]).float().mean().item()}
     s16 = torch.gather(ri["scores"][torch.arange(B, device=dev)[:, None], mu], 2, cs.clamp(min=0))   # detached-input scores
+    s16 = torch.where(valid[..., None], s16, torch.zeros_like(s16))   # rows without 16 valid candidates: excluded
     lq = torch.log_softmax(s16, -1)
     kl = (p * (torch.log(p.clamp(min=1e-12)) - lq)).sum(-1)
-    loss = (kl * valid).sum() / valid.sum().clamp(min=1)
+    loss = torch.where(valid, kl, torch.zeros_like(kl)).sum() / valid.sum().clamp(min=1)
     logs["loss_util_kl"] = loss.item()
-    return loss, logs, (u[valid].max(1).values.mean() if valid.any() else None)   # warm-up signal: best of 16
+    return loss, logs, (u[valid].max(1).values.mean() if valid.any() else None)
 
 
 def get_batch(data, idx):
@@ -445,7 +439,7 @@ def main():
         idx = torch.from_numpy(rng.choice(n_train, R["batch_episodes"], replace=False)).to(dev)
         if args.variant == "Bh":
             model.predictor.k_train = bh_k(step, args.steps, train["act"].shape[1], R)
-        model.predictor.step_frac = step / args.steps
+        model.predictor.train_step = step
         with torch.autocast("cuda", dtype=torch.bfloat16):
             loss, logs = compute_loss(model, get_batch(train, idx), rng, R, gen)
         if args.variant == "Bh":

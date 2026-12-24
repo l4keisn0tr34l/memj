@@ -76,9 +76,10 @@ class RetrStats:
 
     def __init__(self, H):
         self.z = {k: np.zeros(H) for k in ["n_sel", "n_real", "n_sel_mem", "n_in_oracle", "n_useful", "n_steps_mem",
-                                           "n_in_oracle_full", "n_cover", "n_cover_hit"]}
+                                           "n_in_oracle_full", "n_cover", "n_cover_hit",
+                                           "joint_cov_sum", "red_sum", "n_red"]}
 
-    def add(self, h, sel, selv, s, rep, V, CAT, OI, ON, real_upto, INS):
+    def add(self, h, sel, selv, s, rep, V, CAT, OI, ON, real_upto, INS, H=None):
         # sel/selv [rows,k]; target step s; rep maps rows -> episode index
         selc = sel.clamp(min=0)
         real = (sel <= real_upto) & selv
@@ -105,6 +106,20 @@ class RetrStats:
         z["n_in_oracle_full"][h] += (in_full & hm).sum().item()
         z["n_cover"][h] += cover_valid.sum().item()
         z["n_cover_hit"][h] += cover_hit.sum().item()
+        # joint coverage: share of the target's in-map memory cells shown by at least one of the picks
+        shown = ((sv[:, :, :, None] == tgt[:, None, None, :]) & selv[:, :, None, None]).any(2).any(1)   # [rows,49]
+        jc = (shown & memmask).sum(-1).float() / memmask.sum(-1).clamp(min=1).float()
+        z["joint_cov_sum"][h] += jc[has_mem].sum().item()
+        # redundancy: mean pairwise cosine similarity of the picked latents (as stored in the history at that time)
+        if H is not None:
+            lat = F.normalize(H[torch.arange(sel.shape[0], device=sel.device)[:, None], selc].float(), dim=-1)
+            g = lat @ lat.transpose(1, 2)                                        # [rows,k,k]
+            pm = selv[:, :, None] & selv[:, None, :] & ~torch.eye(sel.shape[1], dtype=torch.bool, device=sel.device)
+            npair = pm.sum((1, 2))
+            ok = has_mem & (npair > 0)
+            red = (g * pm).sum((1, 2)) / npair.clamp(min=1)
+            z["red_sum"][h] += red[ok].sum().item()
+            z["n_red"][h] += ok.sum().item()
 
     def summary(self):
         z = self.z
@@ -118,7 +133,9 @@ class RetrStats:
                                  "precision_vs_oracle": d("n_in_oracle_full", "n_sel_mem"),       # share in D's set of k
                                  "precision_vs_oracle_cover": d("n_in_oracle", "n_sel_mem"),      # share in D's covering steps
                                  "recall_of_oracle_cover": d("n_cover_hit", "n_cover"),
-                                 "useful_rate": d("n_useful", "n_sel_mem")}
+                                 "useful_rate": d("n_useful", "n_sel_mem"),
+                                 "joint_coverage": d("joint_cov_sum", "n_steps_mem"),   # mean over targets with memory cells
+                                 "redundancy_cos": d("red_sum", "n_red")}
         out["raw"] = {k: v.tolist() for k, v in z.items()}
         return out
 
@@ -228,7 +245,7 @@ def run_mode(model, probe, test, mode, seed, chunk, S):
                     spread.add(h, pairwise_disagreement(pred), masks)
                 if rstats is not None:
                     rstats.add(h, info["sel"][:, mi], info["selv"][:, mi], s, rep, V, CAT, OI, ON,
-                               real_upto=PREFIX - 1 if mode == "free_running" else T, INS=INS)
+                               real_upto=PREFIX - 1 if mode == "free_running" else T, INS=INS, H=H)
     if retrieval:
         model.predictor.real_upto = None
     out = summarise(acc.correct, acc.count)

@@ -496,11 +496,30 @@ Results: `results/scorer_probe_s{0,1,2}.json`.
   on detached inputs over the 16)), weight 1, trains only qnet/knet. The usual end-to-end gradient into the scorer
   stays. Warm-up (user change): the loss starts once memory is used, see the proposed values below. Mean utility,
   best-of-16 utility, the std and the share of floored targets are logged every 100 steps.
-- B-ctx: on hold; runs only if its frozen-study query beats the current design (60.7% on seed 0) by more than the
-  seed spread, reported first.
+- B-ctx: on hold; runs only if its frozen-study query beats the current design by more than the seed spread,
+  reported first. Frozen study, 3 seeds (precision against the covering set / against D's set / weighted coverage):
+
+  | | seed 0 | seed 1 | seed 2 |
+  |---|---|---|---|
+  | current design | 60.7 / 22.9 / 79.7 | 60.4 / 22.4 / 79.2 | 60.0 / 22.6 / 78.8 |
+  | B-ctx | 61.3 / 21.8 / 79.3 | 61.1 / 21.4 / 78.8 | 60.7 / 21.8 / 78.6 |
+
+  B-ctx gains +0.6 / +0.7 / +0.7 pp in covering-set precision. The current design's seed spread is 0.35 pp (std),
+  or 0.7 pp (range). But B-ctx is lower in all 3 seeds on precision against D's set (-0.8 to -1.1 pp) and on
+  weighted coverage (-0.2 to -0.4 pp). Not queued; awaiting the user's decision.
 - B-ctxkey: dropped (frozen study: no gain at 2.6x the scorer's cost).
-- A variant "helps" only if it beats B without pose on free-run memory accuracy in all 3 seeds and by more than the
-  seed spread.
+- Success criterion (revised by the user, 25 Dec; applies to B-util, B-soft2hard, B-ctx and B-best): a fix "helps"
+  only if it beats **E-real** (random real memories) on free-run memory accuracy in all 3 seeds, by more than the seed
+  spread. Each fix is also reported as the share of the gap it closes from E-real to the supervised run (Bs), and
+  from E-real to D: (X − E-real) / (Bs − E-real) and (X − E-real) / (D − E-real).
+- New retrieval measures for every retrieval variant (B, B without pose, the fixes, Bs, D, E, E-real; user, 25 Dec):
+  - joint coverage: the share of the target's in-map memory cells shown by at least one of the 8 picks, averaged
+    over targets with memory cells;
+  - redundancy: the mean pairwise cosine similarity of the 8 picked latents, as stored in the history at that step,
+    so in free-running these include generated latents.
+  Existing runs were re-evaluated from their final checkpoints with the same seeds, into `result_cov.json` (E-real:
+  `result_ereal_cov.json`); `result.json` is untouched. Runs trained from now on report them directly. Brute-force
+  unit test: `test_joint_coverage_and_redundancy_match_brute_force`.
 - Schedule (a): B-content -> Bs -> Bh and Bu -> (B-ctx if it qualifies) -> B-best (proposed after results) ->
   Memory Maze timing test; long history after Memory Maze.
 
@@ -517,10 +536,26 @@ Results: `results/scorer_probe_s{0,1,2}.json`.
 
   tau_min = 0.002 is 4x the untrained noise level of the std and about the 25th percentile of trained targets, so
   targets whose candidates differ only by noise get a near-uniform target instead of a sharp one.
-- Warm-up: the KL loss switches on when the 100-step EMA of the best-of-16 utility exceeds 0.005 (5x its untrained
-  value 0.001; trained checkpoints reach 0.011-0.019), and at the latest at 20% of training (step 3,000). The
-  switch-on step is logged and saved with the checkpoint. The mean single-item utility was not used as the signal
-  because it is negative for seed 1 (random memories hurt on average), so it might never trigger.
+- Warm-up, as first proposed: an adaptive rule (EMA of the best-of-16 utility > 0.005, cap 20%). **Replaced by
+  the user's condition (25 Dec): a fixed 2,000 steps, identical for all seeds.** Utilities are computed and logged
+  from step 0; the KL loss is added from step 2,000. tau_min = 0.002 was pre-approved on the condition that it is
+  at or below the 25th percentile of the per-target utility std on targets with memory cells. Measured on the three
+  final B-without-pose checkpoints (1,024 validation targets each):
+
+  | checkpoint | std p10 | std p25 | std median |
+  |---|---|---|---|
+  | seed 0 | 0.0014 | 0.0025 | 0.0049 |
+  | seed 1 | 0.0018 | 0.0031 | 0.0067 |
+  | seed 2 | 0.0019 | 0.0036 | 0.0082 |
+
+  0.002 is below the 25th percentile in every seed, so it only bites when the utilities are flat. Both conditions
+  hold, so the B-util runs were released (02:17 IST) without a further round.
+- Bug found and fixed before any B-util run: a row without 16 valid candidates gave an inf KL term, and inf x 0
+  gives NaN, which would have corrupted the loss once it switched on. Regression test added. The supervised runs use
+  a different, already-masked loss; their logs are finite.
+- B-util stays a one-change test (individual utilities, plain top-8, no diversity term; user, 25 Dec). If it ranks
+  well but has low joint coverage, a follow-up with diversity-aware selection (greedy by marginal coverage or
+  marginal utility given the items already picked) will be proposed, not run.
 - Bh runs one seed at a time, with Bu in a second lane: Bh's soft phase needs 4.3 GB and 6.4x B's step time
   (measured, `scripts/time_fixes.py`), so two soft phases at once do not fit in 8 GB. Scheduling only.
 - Measured cost per step relative to B without pose: Bu +17%; Bh 6.4x (soft phase), about 1.05x at k = 40, 1x hard.
@@ -538,7 +573,10 @@ background, but the training set is not changed during a run.
 - Variants A, B, C, D, E, G, decoder architecture, 3 seeds each, same 50k steps. Run order A, B, D, then C, E, G.
 - Encoder: DreamerV2-style CNN (4 conv 4x4 stride 2, 32-64-128-256 channels, linear to 256), 0.95M params,
   trainable, same for all variants. Decoder: 4 transposed convs to 64x64x3, image MSE, 3.8M params. Latent 256-d.
-- Predictors as on the grid (192 wide); pose removed from all inputs (final decision after B-content results).
+- Predictors as on the grid (192 wide). **Pose (user, 25 Dec, after B-content): agent_pos and agent_dir are input
+  to every variant, plus one extra variant "B without pose in the retrieval query and keys" (3 seeds).** Published
+  Memory Maze models (the paper's baselines: RSSM, VAE+GRU, etc.) get no pose input, so our absolute numbers are
+  not directly comparable with theirs; the comparison between our variants is what the study tests.
 - W = 16, k = 8, 25 log-scale age buckets.
 - Whole 1,001-frame trajectories, batch 8, 128 teacher-forced next-step targets + 16 four-step rollouts per
   trajectory; AdamW 3e-4, warmup, cosine; 50k steps.
@@ -658,7 +696,6 @@ further apart than consecutive frames. The decoder (trained only on z-hat) reads
 z-hat for generated steps); B's free-run query comes from z-hat tokens, its prefix keys from real z.
 
 ## 4.5 Open
-- Pose input: after B-content results.
 - Data fallback if Drive keeps blocking: approved, see 3.4 (use the 11,600 extracted trajectories).
 - Sweep details for the latent-matching weight (my proposal, pending): see the message of 2026-12-24 and
   MEMORY_MAZE_PLAN.md.

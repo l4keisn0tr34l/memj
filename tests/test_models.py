@@ -491,6 +491,21 @@ def test_bu_utilities_match_direct_computation():
             assert abs(float(u[b * RECIPE["util_targets"] + mm, c]) - exp) < 1e-4, (b, mm, c)
 
 
+def test_bu_loss_finite_with_ineligible_rows():
+    """Episodes with fewer eligible targets than util_targets must not produce inf/NaN (regression test)."""
+    m, d, H, t, info, ri, gen, utility_loss = _bu_setup()
+    d["cat"][:2] = 0                                                  # two episodes without memory cells
+    t2 = t.clone()
+    t2[2:, :6] = W + 3                                                # and targets with too few candidates
+    m.predictor.rank_info = {}
+    _, info2 = m.predictor.features(H, d["act"], d["pose"], t2, d["oracle_idx"], gen)
+    ri2, m.predictor.rank_info = m.predictor.rank_info, None
+    loss, logs, _ = utility_loss(m, d, H, t2, info2, ri2, dict(RECIPE), gen)
+    assert torch.isfinite(loss) and loss.item() > 0
+    loss.backward()
+    assert all(torch.isfinite(p_.grad).all() for p_ in m.parameters() if p_.grad is not None)
+
+
 def test_bu_only_targets_with_memory_cells():
     m, d, H, t, info, ri, gen, utility_loss = _bu_setup()
     d["cat"][:] = 0                                                   # no memory cells anywhere: no utility targets
@@ -505,17 +520,46 @@ def test_bu_warmup_and_eval():
     R = dict(RECIPE, batch_episodes=4, tf_targets=8, rollout_starts=2)
     pr = m.predictor
     m.train()
-    pr.step_frac = 0.0
-    with torch.autocast("cuda", dtype=torch.bfloat16):
-        _, logs = compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0))
-    assert "util_best" in logs and logs["util_on"] == 0.0 and not pr.util_on.item()     # untrained: utilities ~ 0
-    pr.step_frac = R["util_warm_cap"]
-    with torch.autocast("cuda", dtype=torch.bfloat16):
-        _, logs = compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0))
-    assert logs["util_on"] == 1.0 and pr.util_on.item() and abs(pr.util_on_frac.item() - R["util_warm_cap"]) < 1e-6
+    def run(step):
+        pr.train_step = step
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            return compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0))
+    l0, logs0 = run(R["util_warm_steps"] - 1)
+    l1, logs1 = run(R["util_warm_steps"])
+    assert logs0["util_on"] == 0.0 and logs1["util_on"] == 1.0 and "util_best" in logs0      # logged during warm-up
+    assert abs((l1 - l0).item() - R["util_w"] * logs1["loss_util_kl"]) < 1e-4                 # only the KL term differs
     m.eval()
     with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
         _, logs = compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0))
     assert not any(k_.startswith("util") or k_.startswith("loss_util") for k_ in logs), "utility computed at evaluation"
-    sd = m.state_dict()
-    assert "predictor.util_on" in sd and "predictor.util_ema" in sd
+
+
+def test_joint_coverage_and_redundancy_match_brute_force():
+    from pilot.conventions import CAT_MEM
+    from pilot.evaluate import RetrStats, inside_map, world_views
+    d = make_data(n=3)
+    V = world_views(d["pose"])
+    INS = inside_map(V)
+    CAT = d["cat"]
+    rows, s = 3, 50
+    rep = torch.arange(rows, device=DEV)
+    g = torch.Generator(device=DEV).manual_seed(4)
+    sel = torch.randint(0, s - W, (rows, K), device=DEV, generator=g)
+    selv = torch.ones_like(sel, dtype=torch.bool)
+    selv[1, 5:] = False
+    sel = torch.where(selv, sel, torch.full_like(sel, -1))
+    H = torch.randn(rows, T, 16, device=DEV, generator=g)
+    rs = RetrStats(1)
+    rs.add(0, sel, selv, s, rep, V, CAT, d["oracle_idx"], torch.full((3, T), 1, device=DEV), real_upto=T, INS=INS, H=H)
+    out = rs.summary()["1-1"]
+    jcs, reds = [], []
+    for r in range(rows):
+        mem = {int(V[r, s, c]) for c in range(49) if CAT[r, s, c] == CAT_MEM and INS[r, s, c]}
+        picks = [int(j) for j, v in zip(sel[r], selv[r]) if v]
+        shown = set().union(*[set(V[r, j].tolist()) for j in picks])
+        jcs.append(len(mem & shown) / len(mem))
+        lat = torch.nn.functional.normalize(H[r, picks], dim=-1)
+        sims = [float(lat[a] @ lat[b]) for a in range(len(picks)) for b in range(len(picks)) if a != b]
+        reds.append(sum(sims) / len(sims))
+    assert abs(out["joint_coverage"] - sum(jcs) / rows) < 1e-5
+    assert abs(out["redundancy_cos"] - sum(reds) / rows) < 1e-5
