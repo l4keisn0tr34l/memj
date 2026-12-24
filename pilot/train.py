@@ -32,6 +32,11 @@ RECIPE = dict(
     probe_steps=4000, probe_batch=2048, probe_lr=1e-3,
     # Bs (B-nopose-supervised diagnostic) only: ranking-loss weight (user-approved 1.0)
     rank_w=1.0,
+    # Bu (B-util) only: utility-KL loss (proposal values, see GRID_RETRIEVAL_FIXES_PROPOSAL.md)
+    util_w=1.0, util_targets=4, util_rand=8, util_tau_min=0.002, util_warm_thr=0.005, util_warm_ema=0.99,
+    util_warm_cap=0.2,
+    # Bh (B-soft2hard) only: soft over all candidates until soft_end, geometric anneal to k until hard_from
+    soft_end=0.2, hard_from=0.5,
 )
 
 
@@ -113,11 +118,16 @@ def compute_loss(model, batch, rng, R, gen):
         feats_all, cache = pred.full_pass(H, A, P)
         h_tf = feats_all[ar, t]
     else:
-        if model.variant == "Bs":
+        if model.variant in ("Bs", "Bu"):
             pred.rank_info = {}
-        h_tf, _ = pred.features(H, A, P, t, OI, gen)
+        h_tf, info_tf = pred.features(H, A, P, t, OI, gen)
     _, loss_tf = objective(model, h_tf, O[ar, t + 1], None if Ht is None else Ht[ar, t + 1])
     loss_rank = None
+    util = None
+    if model.variant == "Bu":
+        ri, pred.rank_info = pred.rank_info, None
+        if model.training:
+            util = utility_loss(model, batch, H, t, info_tf, ri, R, gen)
     if model.variant == "Bs":
         ri, pred.rank_info = pred.rank_info, None
         w = cover_weights(batch, t + 1, pred.W)                                # [B,M,T]
@@ -159,11 +169,93 @@ def compute_loss(model, batch, rng, R, gen):
     if loss_rank is not None:
         loss = loss + R["rank_w"] * loss_rank
         logs["loss_rank"] = loss_rank.item()
+    if util is not None:
+        # warm-up: the KL loss switches on once memory is used (100-step EMA of the best-of-16 single-item utility
+        # > util_warm_thr), at the latest at util_warm_cap of training; the state is in predictor buffers (resume-safe).
+        lu, ul, umean = util
+        logs.update(ul)
+        if umean is not None:
+            pred.util_ema.mul_(R["util_warm_ema"]).add_((1 - R["util_warm_ema"]) * umean.float())
+        on = bool(pred.util_on.item()) or pred.util_ema.item() > R["util_warm_thr"] or pred.step_frac >= R["util_warm_cap"]
+        if on and not pred.util_on.item():
+            pred.util_on.fill_(True)
+            pred.util_on_frac.fill_(pred.step_frac)
+        logs["util_ema"], logs["util_on"] = pred.util_ema.item(), float(on)
+        if on:
+            loss = loss + R["util_w"] * lu
     if model.arch != "dec":
         reg, var, cov = vc_reg(H.reshape(-1, H.shape[-1]), R["vc_var"], R["vc_cov"])
         loss = loss + reg
         logs.update(vc_var=var.item(), vc_cov=cov.item())
     return loss, logs
+
+
+def bh_k(step, steps, T, R):
+    """B-soft2hard: candidates kept at this training step (T = all valid candidates)."""
+    f = step / steps
+    if f < R["soft_end"]:
+        return T
+    if f >= R["hard_from"]:
+        return R["k"]
+    g = (f - R["soft_end"]) / (R["hard_from"] - R["soft_end"])
+    kmax = T - 1 - R["W"]                                   # most candidates any target can have
+    return max(R["k"], int(round(math.exp(math.log(kmax) + g * (math.log(R["k"]) - math.log(kmax))))))
+
+
+def utility_loss(model, batch, H, t, info, ri, R, gen):
+    """B-util. For up to util_targets TF targets per episode whose next view has in-map memory cells, measure each
+    of 16 candidates' utility u_j = CE(no memory) - CE(memory = {j}) with the current model (no gradient), and train
+    the scorer (detached inputs, ri) with KL(softmax(u/tau) || softmax(scores over the 16)). Returns (loss|None, logs)."""
+    from .conventions import CAT_MEM
+    from .evaluate import inside_map, world_views
+    pred = model.predictor
+    O, A, P = batch["obs"], batch["act"], batch["pose"]
+    B, M = t.shape
+    W, k, nr = pred.W, pred.k, R["util_rand"]
+    dev = t.device
+    with torch.no_grad():
+        V = world_views(P)
+        g = (t + 1)[..., None].expand(-1, -1, 49)
+        has_mem = ((torch.gather(batch["cat"], 1, g) == CAT_MEM) & torch.gather(inside_map(V), 1, g)).any(-1)
+        ok = has_mem & (t - W + 1 >= k + nr)                     # enough candidates for 8 top + 8 random
+        pick = torch.rand(B, M, device=dev, generator=gen) + 2 * ok.float()
+        mu = pick.topk(R["util_targets"], -1).indices            # [B,Mu]
+        okm = torch.gather(ok, 1, mu)
+        tu = torch.gather(t, 1, mu)
+        top = torch.gather(info["sel"], 1, mu[..., None].expand(-1, -1, info["sel"].shape[-1]))   # scorer's top-8
+        T = H.shape[1]
+        j = torch.arange(T, device=dev)
+        r = torch.rand(B, tu.shape[1], T, device=dev, generator=gen)
+        r = r.masked_fill(j[None, None] > (tu - W)[..., None], -1)
+        r.scatter_(2, top.clamp(min=0), -1)
+        rnd = r.topk(nr, -1).indices
+        cs = torch.cat([top, rnd], -1)                            # [B,Mu,16]
+        C = cs.shape[-1]
+        fs = torch.cat([torch.full_like(cs[..., :1], -1), cs], -1)               # [B,Mu,17]: no memory, then each j
+        h, _ = pred.features(H, A, P, tu[..., None].expand(-1, -1, C + 1).reshape(B, -1), None, gen,
+                             force_sel=fs.reshape(B, -1, 1))
+        logits = model.decoder(model.head(h)).float()                             # [B,Mu*17,7,7,K]
+        tgt = O[torch.arange(B, device=dev)[:, None], tu + 1]                      # [B,Mu,7,7]
+        tgt = tgt[:, :, None].expand(-1, -1, C + 1, -1, -1).reshape(B, -1, *tgt.shape[2:])
+        ce = F.cross_entropy(logits.permute(0, 4, 1, 2, 3), tgt.long(), reduction="none").mean((-1, -2))
+        ce = ce.reshape(B, -1, C + 1)
+        u = ce[..., :1] - ce[..., 1:]                                              # [B,Mu,16]
+        valid = okm & (cs >= 0).all(-1)
+        sd = u.std(-1)
+        tau = sd.clamp(min=R["util_tau_min"])
+        p = torch.softmax(u / tau[..., None], -1)
+    logs = {}
+    pred.util_dbg = (u[valid], sd[valid])                     # for scripts/util_scale.py
+    if valid.any():
+        uv = u[valid]
+        logs = {"util_mean": uv.mean().item(), "util_top8": uv[:, :k].mean().item(), "util_rand": uv[:, k:].mean().item(),
+                "util_best": uv.max(1).values.mean().item(), "util_std": sd[valid].mean().item(), "util_tau_floored": (sd[valid] < R["util_tau_min"]).float().mean().item()}
+    s16 = torch.gather(ri["scores"][torch.arange(B, device=dev)[:, None], mu], 2, cs.clamp(min=0))   # detached-input scores
+    lq = torch.log_softmax(s16, -1)
+    kl = (p * (torch.log(p.clamp(min=1e-12)) - lq)).sum(-1)
+    loss = (kl * valid).sum() / valid.sum().clamp(min=1)
+    logs["loss_util_kl"] = loss.item()
+    return loss, logs, (u[valid].max(1).values.mean() if valid.any() else None)   # warm-up signal: best of 16
 
 
 def get_batch(data, idx):
@@ -286,7 +378,7 @@ def main():
 
     train = load_split(os.path.join(args.data, f"{args.setting}_train.npz"), dev, eval_keys=False)
     val = load_split(os.path.join(args.data, f"{args.setting}_val.npz"), dev, eval_keys=False)
-    if args.variant == "Bs":   # the ranking loss needs cell categories of the training targets
+    if args.variant in ("Bs", "Bu"):   # the ranking/utility losses need cell categories of the training targets
         for split, d_ in ((f"{args.setting}_train.npz", train), (f"{args.setting}_val.npz", val)):
             d_["cat"] = torch.from_numpy(np.load(os.path.join(args.data, split))["cat"]).to(dev)
     if args.train_episodes:
@@ -351,8 +443,13 @@ def main():
         for g in opt.param_groups:
             g["lr"] = lr_at(step, args.steps, R)
         idx = torch.from_numpy(rng.choice(n_train, R["batch_episodes"], replace=False)).to(dev)
+        if args.variant == "Bh":
+            model.predictor.k_train = bh_k(step, args.steps, train["act"].shape[1], R)
+        model.predictor.step_frac = step / args.steps
         with torch.autocast("cuda", dtype=torch.bfloat16):
             loss, logs = compute_loss(model, get_batch(train, idx), rng, R, gen)
+        if args.variant == "Bh":
+            logs["k_train"] = model.predictor.k_train
         opt.zero_grad(set_to_none=True)
         loss.backward()
         gn = torch.nn.utils.clip_grad_norm_(model.parameters(), R["grad_clip"])

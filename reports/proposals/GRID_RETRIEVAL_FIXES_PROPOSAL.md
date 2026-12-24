@@ -1,5 +1,11 @@
 # Proposal (not started): four single-change fixes for retrieval without pose (grid)
 
+> **Status (25 Dec, about 01:20 IST):** approved with changes, see REPORT.md section 3.4.
+> - Only B-util and B-soft2hard run (3 seeds each). B-ctxkey is dropped. B-ctx is on hold until the frozen study.
+> - B-util now: targets with memory cells only; tau = max(std, tau_min = 0.002); warm-up rule; KL loss weight 1.
+> - Measured costs: B-util +17% per step; B-soft2hard 6.4x in its soft phase (4.3 GB), so it runs one seed at a time.
+> - Schedule (a). The text below is the original proposal.
+
 Grid, decoder version, revisit setting, 3 seeds each.
 
 Each variant changes ONE thing relative to B without pose (Bc). Everything else is identical:

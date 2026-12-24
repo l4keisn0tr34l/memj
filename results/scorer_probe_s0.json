@@ -47,6 +47,13 @@
    "weighted_coverage": 0.8157212091009208,
    "entropy_norm": 0.8443392791213439,
    "final_train_loss": 4.066886901855469
+  },
+  "ctx-mlp": {
+   "precision_vs_covering_set": 0.6127542495856388,
+   "precision_vs_D_set": 0.21776227433494227,
+   "weighted_coverage": 0.7933352827217579,
+   "entropy_norm": 0.8413075512612292,
+   "final_train_loss": 4.067031383514404
   }
  }
 }

@@ -1,5 +1,10 @@
 # Proposal (not started): grid diagnostic "B-nopose-supervised"
 
+> **Status (25 Dec):** approved with changes, see REPORT.md section 3.4.
+> - Positives = the covering set, weighted.
+> - Design = current-latent MLP query and MLP keys, chosen from the frozen study.
+> - 3 seeds, starting right after B-content. The text below is the original proposal.
+
 This is a diagnostic only, never a method.
 
 ## Question

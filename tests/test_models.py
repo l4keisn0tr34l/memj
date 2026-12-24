@@ -11,7 +11,7 @@ DEV = "cuda"
 W, K = 16, 8
 T = 64
 N = 3
-ALL = [(a, v) for a in ("dec", "jepa", "jedi") for v in "ABCDEFG"] + [("dec", "Bc"), ("dec", "Bs")]   # Bc = B-content, Bs = B-nopose-supervised
+ALL = [(a, v) for a in ("dec", "jepa", "jedi") for v in "ABCDEFG"] + [("dec", "Bc"), ("dec", "Bs"), ("dec", "Bu"), ("dec", "Bh")]   # Bc = B-content, Bs/Bu/Bh = its fixes
 
 
 def make_data(seed=0, n=N, T=T):
@@ -88,7 +88,7 @@ def test_no_future_leakage_teacher_forced(arch, variant):
                 assert torch.equal(i1["sel"], i2["sel"])
 
 
-@pytest.mark.parametrize("arch,variant", [(a, v) for a in ("dec",) for v in ["A", "B", "D", "E", "F", "Bc", "Bs"]])
+@pytest.mark.parametrize("arch,variant", [(a, v) for a in ("dec",) for v in ["A", "B", "D", "E", "F", "Bc", "Bs", "Bu", "Bh"]])
 def test_window_is_strict(arch, variant):
     """Window variants only see steps t-W+1..t through self-attention; older steps only via retrieval."""
     m = model_for(arch, variant)
@@ -113,7 +113,7 @@ def test_window_is_strict(arch, variant):
         assert not torch.allclose(h1, h3, atol=1e-5)
 
 
-@pytest.mark.parametrize("variant", ["B", "D", "E", "F", "Bc", "Bs"])
+@pytest.mark.parametrize("variant", ["B", "D", "E", "F", "Bc", "Bs", "Bu", "Bh"])
 def test_retrieval_candidates_and_early_steps(variant):
     m = model_for("dec", variant)
     d = make_data()
@@ -135,7 +135,7 @@ def test_retrieval_candidates_and_early_steps(variant):
                 assert len(set(v.tolist())) == len(v), "duplicate retrieved step"
 
 
-@pytest.mark.parametrize("arch,variant", [("dec", "B"), ("jepa", "B"), ("jedi", "B"), ("dec", "Bc"), ("dec", "Bs")])
+@pytest.mark.parametrize("arch,variant", [("dec", "B"), ("jepa", "B"), ("jedi", "B"), ("dec", "Bc"), ("dec", "Bs"), ("dec", "Bu"), ("dec", "Bh")])
 def test_learned_scorer_gets_gradient_and_encoder_trains(arch, variant):
     torch.manual_seed(0)
     m = WorldModel(arch, variant, W=W, k=K).to(DEV)
@@ -157,7 +157,7 @@ def test_learned_scorer_gets_gradient_and_encoder_trains(arch, variant):
         assert all(not p.requires_grad for p in m.target_encoder.parameters())
 
 
-@pytest.mark.parametrize("arch,variant", [(a, v) for a in ("dec", "jepa", "jedi") for v in "ABCDEFG"] + [("dec", "Bc"), ("dec", "Bs")])
+@pytest.mark.parametrize("arch,variant", [(a, v) for a in ("dec", "jepa", "jedi") for v in "ABCDEFG"] + [("dec", "Bc"), ("dec", "Bs"), ("dec", "Bu"), ("dec", "Bh")])
 def test_free_running_ignores_test_segment_observations(arch, variant, monkeypatch):
     """Whole free-running evaluation: perturbing observations after the prefix must not change predictions."""
     prefix = 30
@@ -305,8 +305,10 @@ def test_bs_rank_gradient_reaches_only_scorer():
     assert sum(p_.grad.abs().sum().item() for p_ in pr.knet.parameters()) > 0
 
 
-def test_bs_evaluation_never_uses_oracle_set():
-    m = model_for("dec", "Bs")
+@pytest.mark.parametrize("variant", ["Bs", "Bu", "Bh"])
+def test_bs_evaluation_never_uses_oracle_set(variant):
+    m = model_for("dec", variant)
+    m.predictor.k_train = 10 ** 6       # a training-only setting must have no effect in eval mode
     d = make_data()
     oi2 = torch.flip(d["oracle_idx"], [-1]).roll(3, 1)
     with torch.no_grad():
@@ -361,3 +363,159 @@ def test_bs_designs_run_and_ignore_pose_in_selection(design):
         _, i1 = feats(m, H, d["act"], d["pose"], d["oracle_idx"], t)
         _, i2 = feats(m, H, d["act"], d2["pose"], d["oracle_idx"], t)
     assert torch.equal(i1["sel"], i2["sel"]), "Bs selection depends on pose"
+
+
+# ---------------------------------------------------------------- B-soft2hard (Bh) and B-util (Bu)
+def test_bh_schedule():
+    from pilot.train import bh_k
+    R = dict(RECIPE)
+    steps, Tn = 15000, 300
+    ks = [bh_k(st, steps, Tn, R) for st in range(steps)]
+    assert ks[0] == Tn and ks[2999] == Tn                        # soft over all candidates for the first 20%
+    assert all(a >= b for a, b in zip(ks, ks[1:]))               # monotone
+    assert ks[7500] == R["k"] and ks[-1] == R["k"] and set(ks[7500:]) == {R["k"]}
+    assert R["k"] < ks[5000] < Tn
+
+
+def test_bh_soft_phase_attends_all_candidates_and_eval_is_hard():
+    m = model_for("dec", "Bh")
+    d = make_data()
+    pr = m.predictor
+    with torch.no_grad():
+        H = m.encoder(d["obs"])
+        t = torch.arange(W + 2, T - 1, device=DEV)[None].expand(N, -1)
+        h_hard, i_hard = feats(m, H, d["act"], d["pose"], d["oracle_idx"], t)
+        pr.k_train = T
+        h_eval, i_eval = feats(m, H, d["act"], d["pose"], d["oracle_idx"], t)        # eval mode: k_train ignored
+        assert torch.equal(h_hard, h_eval) and i_eval["sel"].shape[-1] == K
+        m.train()
+        _, i_soft = feats(m, H, d["act"], d["pose"], d["oracle_idx"], t)
+        sel, selv = i_soft["sel"], i_soft["selv"]
+        assert torch.equal(selv.sum(-1), (t - W + 1).clamp(min=0))                    # every candidate, no more
+        assert ((sel <= (t - W)[..., None]) | ~selv).all()
+        _, i_soft2 = feats(m, H, d["act"], make_data(seed=11)["pose"], d["oracle_idx"], t)
+        assert torch.equal(i_soft["sel"], i_soft2["sel"]), "soft-phase selection depends on pose"
+        pr.k_train = K                                                                 # hard phase = B exactly
+        h_h2, _ = feats(m, H, d["act"], d["pose"], d["oracle_idx"], t)
+        m.eval()
+        h_e2, _ = feats(m, H, d["act"], d["pose"], d["oracle_idx"], t)
+        assert torch.allclose(h_h2, h_e2, atol=1e-6)
+
+
+def test_bh_soft_phase_trains_scorer_through_all_weights():
+    torch.manual_seed(0)
+    m = WorldModel("dec", "Bh", W=W, k=K).to(DEV)
+    m.train()
+    m.predictor.k_train = T
+    d = make_data(n=4)
+    R = dict(RECIPE, batch_episodes=4, tf_targets=8, rollout_starts=2)
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        loss, _ = compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0))
+    loss.backward()
+    assert sum(p.grad.abs().sum().item() for p in m.predictor.qnet.parameters()) > 0
+
+
+def test_force_sel_drops_non_candidates():
+    """B-util's single-item memories can only hold past steps outside the window (j <= t-W)."""
+    m = model_for("dec", "Bu")
+    d = make_data()
+    with torch.no_grad():
+        H = m.encoder(d["obs"])
+        t = torch.full((N, 1), 40, device=DEV)
+        none = torch.full((N, 1, 1), -1, device=DEV)
+        h0, _ = m.predictor.features(H, d["act"], d["pose"], t, None, None, force_sel=none)
+        for jbad in (40 - W + 1, 40, 41, T - 1):                    # inside the window or in the future
+            hb, ib = m.predictor.features(H, d["act"], d["pose"], t, None, None, force_sel=torch.full_like(none, jbad))
+            assert torch.equal(h0, hb) and not ib["selv"].any()
+        hg, ig = m.predictor.features(H, d["act"], d["pose"], t, None, None, force_sel=torch.full_like(none, 40 - W))
+        assert ig["selv"].all() and not torch.allclose(h0, hg)
+
+
+def _bu_setup(n=4):
+    from pilot.train import utility_loss
+    torch.manual_seed(0)
+    m = WorldModel("dec", "Bu", W=W, k=K).to(DEV)
+    m.train()
+    d = make_data(n=n)
+    d["cat"][:] = 1                                                   # every cell a memory cell: all targets eligible
+    H = m.encoder(d["obs"])
+    t = torch.arange(T - 9, T - 1, device=DEV)[None].expand(n, -1).contiguous()
+    m.predictor.rank_info = {}
+    gen = torch.Generator(device=DEV).manual_seed(0)
+    _, info = m.predictor.features(H, d["act"], d["pose"], t, d["oracle_idx"], gen)
+    ri, m.predictor.rank_info = m.predictor.rank_info, None
+    return m, d, H, t, info, ri, gen, utility_loss
+
+
+def test_bu_utility_loss_reaches_only_scorer():
+    m, d, H, t, info, ri, gen, utility_loss = _bu_setup()
+    loss, logs, best = utility_loss(m, d, H, t, info, ri, dict(RECIPE), gen)
+    assert loss.item() > 0 and best is not None
+    m.zero_grad()
+    loss.backward()
+    for name, p_ in m.named_parameters():
+        g = 0.0 if p_.grad is None else p_.grad.abs().sum().item()
+        if ".qnet." in name or ".knet." in name:
+            continue
+        assert g == 0.0, f"utility loss leaks gradient into {name}"
+    assert sum(p_.grad.abs().sum().item() for p_ in m.predictor.qnet.parameters()) > 0
+
+
+def test_bu_utilities_match_direct_computation():
+    import torch.nn.functional as F_
+    m, d, H, t, info, ri, gen, utility_loss = _bu_setup(n=2)
+    g0 = gen.get_state()
+    with torch.no_grad():
+        utility_loss(m, d, H, t, info, ri, dict(RECIPE), gen)
+        u, _ = m.predictor.util_dbg
+        # rebuild the same targets and candidates with the same random draws
+        gen.set_state(g0)
+        B_, M_ = t.shape
+        pick = torch.rand(B_, M_, device=DEV, generator=gen) + 2
+        mu = pick.topk(RECIPE["util_targets"], -1).indices
+        tu = torch.gather(t, 1, mu)
+        top = torch.gather(info["sel"], 1, mu[..., None].expand(-1, -1, K))
+        r = torch.rand(B_, tu.shape[1], T, device=DEV, generator=gen)
+        r = r.masked_fill(torch.arange(T, device=DEV)[None, None] > (tu - W)[..., None], -1)
+        r.scatter_(2, top.clamp(min=0), -1)
+        cs = torch.cat([top, r.topk(8, -1).indices], -1)
+        assert ((cs <= (tu - W)[..., None]) & (cs >= 0)).all(), "utility candidates must be j <= t-W"
+        assert all(len(set(row.tolist())) == 16 for row in cs.reshape(-1, 16)), "candidates must be distinct"
+        def ce(b, mm, j):
+            h, _ = m.predictor.features(H[b:b + 1], d["act"][b:b + 1], d["pose"][b:b + 1], tu[b:b + 1, mm:mm + 1], None, None,
+                                        force_sel=torch.tensor([[[j]]], device=DEV))
+            lg = m.decoder(m.head(h)).float()[0, 0]
+            return F_.cross_entropy(lg.reshape(-1, lg.shape[-1]), d["obs"][b, tu[b, mm] + 1].reshape(-1).long()).item()
+        for b, mm, c in [(0, 0, 0), (0, 1, 9), (1, 3, 15)]:
+            exp = ce(b, mm, -1) - ce(b, mm, int(cs[b, mm, c]))
+            assert abs(float(u[b * RECIPE["util_targets"] + mm, c]) - exp) < 1e-4, (b, mm, c)
+
+
+def test_bu_only_targets_with_memory_cells():
+    m, d, H, t, info, ri, gen, utility_loss = _bu_setup()
+    d["cat"][:] = 0                                                   # no memory cells anywhere: no utility targets
+    loss, logs, best = utility_loss(m, d, H, t, info, ri, dict(RECIPE), gen)
+    assert loss.item() == 0 and best is None
+
+
+def test_bu_warmup_and_eval():
+    torch.manual_seed(0)
+    m = WorldModel("dec", "Bu", W=W, k=K).to(DEV)
+    d = make_data(n=4)
+    R = dict(RECIPE, batch_episodes=4, tf_targets=8, rollout_starts=2)
+    pr = m.predictor
+    m.train()
+    pr.step_frac = 0.0
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        _, logs = compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0))
+    assert "util_best" in logs and logs["util_on"] == 0.0 and not pr.util_on.item()     # untrained: utilities ~ 0
+    pr.step_frac = R["util_warm_cap"]
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        _, logs = compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0))
+    assert logs["util_on"] == 1.0 and pr.util_on.item() and abs(pr.util_on_frac.item() - R["util_warm_cap"]) < 1e-6
+    m.eval()
+    with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+        _, logs = compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0))
+    assert not any(k_.startswith("util") or k_.startswith("loss_util") for k_ in logs), "utility computed at evaluation"
+    sd = m.state_dict()
+    assert "predictor.util_on" in sd and "predictor.util_ema" in sd

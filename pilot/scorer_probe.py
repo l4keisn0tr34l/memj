@@ -10,6 +10,7 @@ Loss: soft-target cross-entropy over all candidates, target q_j = w_j / sum_j w_
 
 Scorer designs (inputs are the frozen model's own features, detached):
   cur-lin / cur-mlp : query from current latent + action  (emb.z(z_t) + emb.a(a_t)),  key from mem_z(z_j)
+  ctx-mlp           : B-ctx query: MLP([current pose-free token ; attention-pool over window pose-free tokens])
   win-mlp           : query from the mean of the window's pose-free tokens (emb.z(z)+emb.a(a), steps t-W+1..t)
   h-mlp             : query from the predictor output h_t (NOTE: Bc's window tokens include pose, so h_t
                       carries pose; reported for completeness, not a pose-free design)
@@ -100,7 +101,9 @@ class Scorer(nn.Module):
         self.qin, self.kin = qin, kin
         kd = DM * 5 if kin == "nbr" else DM
         mk = (lambda i: nn.Sequential(nn.Linear(i, DM), nn.GELU(), nn.Linear(DM, dq))) if mlp else (lambda i: nn.Linear(i, dq))
-        self.q, self.k, self.dq = mk(DM), mk(kd), dq
+        self.q, self.k, self.dq = mk(2 * DM if qin == "ctx" else DM), mk(kd), dq
+        if qin == "ctx":            # B-ctx query: learned single-query attention pool over the window's pose-free tokens
+            self.pool = nn.Linear(DM, 1, bias=False)
 
     def query(self, f, ep, m):
         t = f["t"][ep, m]
@@ -110,6 +113,12 @@ class Scorer(nn.Module):
             W = 16
             idx = (t[:, None] + torch.arange(-(W - 1), 1)).clamp(min=0)
             x = f["tok"][ep[:, None], idx].mean(1)
+        elif self.qin == "ctx":
+            W = 16
+            idx = (t[:, None] + torch.arange(-(W - 1), 1)).clamp(min=0)
+            win = f["tok"][ep[:, None], idx]                                   # [B,W,DM], steps t-W+1..t only
+            a = torch.softmax(self.pool(win).squeeze(-1), -1)
+            x = torch.cat([f["tok"][ep, t], (a[..., None] * win).sum(1)], -1)
         else:
             x = f["hq"][ep, m]
         return self.q(x)
@@ -164,7 +173,7 @@ def main():
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--bs", type=int, default=256)
     ap.add_argument("--train_targets", type=int, default=16)
-    ap.add_argument("--designs", default="cur-lin,cur-mlp,win-mlp,h-mlp,cur-mlp-nbr")
+    ap.add_argument("--designs", default="cur-lin,cur-mlp,win-mlp,h-mlp,cur-mlp-nbr,ctx-mlp")
     ap.add_argument("--out", default="results/scorer_probe.json")
     a = ap.parse_args()
     torch.set_num_threads(8)
@@ -191,7 +200,7 @@ def main():
         rows_tr = torch.nonzero(ftr["valid"], as_tuple=True)
         rows_te = torch.nonzero(fte["valid"], as_tuple=True)
         print(f"{m['name']}: prep {time.time() - t0:.0f}s, train targets {len(rows_tr[0])}, test targets {len(rows_te[0])}", flush=True)
-        res = {"n_test_targets": int(len(rows_te[0]))}
+        res = dict(out.get(m["name"], {}), n_test_targets=int(len(rows_te[0])))   # merge with earlier designs
         res["own scorer (end to end)"] = evaluate(lambda ep, mm: fte["own"][ep, mm], fte, rows_te)
         g = torch.Generator().manual_seed(1)
         res["random (E)"] = evaluate(lambda ep, mm: torch.rand(len(ep), T, generator=g), fte, rows_te)

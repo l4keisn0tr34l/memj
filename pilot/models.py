@@ -179,7 +179,9 @@ class WindowPredictor(nn.Module):
             self.qnet = nn.Sequential(nn.Linear(DM, DM), nn.GELU(), nn.Linear(DM, dq))
             self.knet = nn.Sequential(nn.Linear(DM, DM), nn.GELU(), nn.Linear(DM, dq))
         self.dq = dq
-        self.rank_info = None   # Bs training only: scores with detached inputs, for the ranking loss
+        self.rank_info = None   # Bs/Bu training only: scores with detached inputs, for the scorer-only losses
+        self.k_train = None     # Bh training only: number of kept candidates this step (None = hard k, as in B)
+        self.step_frac = 0.0    # training progress (set by the train loop; used by Bu's warm-up cap)
 
     def set_content_design(self, q_from="cur", k_from="mem", mlp=True):
         """Bs only: query from 'cur' (z_t + a_t) or 'win' (mean of the window's pose-free tokens); keys from
@@ -242,21 +244,27 @@ class WindowPredictor(nn.Module):
             else:  # random
                 scores = torch.rand((Nn, M, T), device=H.device, generator=gen)
             scores = scores.masked_fill(~cand, float("-inf"))
-            kk = min(k, T)
+            soft = self.training and self.k_train is not None and self.k_train > k   # Bh soft phase (training only)
+            kk = min(self.k_train if soft else k, T)
             vals, sel = scores.topk(kk, dim=-1)
             selv = torch.isfinite(vals)
             sel = torch.where(selv, sel, torch.full_like(sel, -1))
             if self.retrieval in ("learned", "learned_content", "cosine"):
                 logits = vals if self.retrieval != "cosine" else vals / self.cos_tau
                 logits = logits.masked_fill(~selv, -1e9)
-                logw = torch.log_softmax(logits, -1) + math.log(k)   # uniform weights -> bias 0
+                if soft:   # weights over all kept candidates; uniform scores -> bias 0 (exactly C-like attention)
+                    logw = torch.log_softmax(logits, -1) + torch.log(selv.sum(-1, keepdim=True).clamp(min=1).float())
+                else:
+                    logw = torch.log_softmax(logits, -1) + math.log(k)   # uniform weights -> bias 0
                 bias = torch.where(selv, logw, torch.zeros_like(logw))
             else:
                 bias = torch.zeros(sel.shape, device=H.device)
         bias = bias.masked_fill(~selv, float("-inf"))
         return sel, selv, bias
 
-    def features(self, H, A, P, t, oracle_idx=None, gen=None):
+    def features(self, H, A, P, t, oracle_idx=None, gen=None, force_sel=None):
+        """force_sel [N,M,K'] (long, -1 = empty): B-util training only, a given memory set with bias 0 per item
+        (no scorer weighting); all -1 = no memory (the null token only)."""
         Nn, T, _ = H.shape
         M = t.shape[1]
         W = self.W
@@ -271,7 +279,13 @@ class WindowPredictor(nn.Module):
         mem = bias = None
         info = {}
         if self.retrieval is not None:
-            sel, selv, bias = self.select(H, A, P, X, t, oracle_idx, gen)
+            if force_sel is None:
+                sel, selv, bias = self.select(H, A, P, X, t, oracle_idx, gen)
+            else:
+                sel = force_sel
+                selv = (sel >= 0) & (sel <= (t - W)[..., None])      # candidates only: j <= t-W
+                sel = torch.where(selv, sel, torch.full_like(sel, -1))
+                bias = torch.zeros(sel.shape, device=H.device).masked_fill(~selv, float("-inf"))
             selc = sel.clamp(min=0)
             bi = torch.arange(Nn, device=H.device)[:, None, None]
             age = self.age_bucket(t[..., None] - selc)
@@ -438,7 +452,9 @@ class Denoiser(nn.Module):
 
 # ------------------------------------------------------------------ full model
 VARIANT_RETRIEVAL = {"B": "learned", "D": "oracle", "E": "random", "F": "cosine", "Bc": "learned_content",
-                     "Bs": "learned_content"}   # Bs = B-nopose-supervised (diagnostic): Bc + ranking loss
+                     "Bs": "learned_content",   # Bs = B-nopose-supervised (diagnostic): Bc + ranking loss
+                     "Bu": "learned_content",   # Bu = B-util: Bc + scorer trained on predictive utility (KL)
+                     "Bh": "learned_content"}   # Bh = B-soft2hard: Bc, soft over all candidates early -> hard top-8
 
 
 def build_predictor(variant, W=16, k=8):
@@ -460,6 +476,10 @@ class WorldModel(nn.Module):
         self.arch, self.variant, self.W, self.k = arch, variant, W, k
         self.encoder = Encoder(out_norm=arch != "dec")
         self.predictor = build_predictor(variant, W, k)
+        if variant == "Bu":   # B-util warm-up state (saved with the checkpoint, so it survives a resume)
+            self.predictor.register_buffer("util_ema", torch.zeros(()))
+            self.predictor.register_buffer("util_on", torch.zeros((), dtype=torch.bool))
+            self.predictor.register_buffer("util_on_frac", torch.full((), -1.0))
         if variant == "Bs":
             q, kf, mlp = BS_DESIGN.split("-")[0], ("nbr" if BS_DESIGN.endswith("nbr") else "mem"), "-lin" not in BS_DESIGN
             self.predictor.set_content_design(q, kf, mlp)

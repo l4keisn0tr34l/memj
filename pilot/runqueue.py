@@ -28,6 +28,10 @@ def jobs_for(study):
                     jobs.append((arch, v, "revisit", seed))
     elif study == "bsup":          # diagnostic: B-nopose-supervised (Bc + ranking loss), revisit, 3 seeds
         jobs = [("dec", "Bs", "revisit", s) for s in (0, 1, 2)]
+    elif study == "fixes_bh":      # retrieval fix: B-soft2hard, revisit, 3 seeds (run one at a time: 4.3 GB soft phase)
+        jobs = [("dec", "Bh", "revisit", s) for s in (0, 1, 2)]
+    elif study == "fixes_bu":      # retrieval fix: B-util, revisit, 3 seeds
+        jobs = [("dec", "Bu", "revisit", s) for s in (0, 1, 2)]
     elif study == "bcontent":      # follow-up: B without pose in its retrieval query/keys
         for seed in (0, 1, 2):
             for setting in ("revisit", "control"):

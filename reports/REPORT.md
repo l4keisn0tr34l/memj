@@ -423,7 +423,68 @@ there), as it should. So F's weakness in free-running was partly retrieving its 
 restricted to real memories, raw latent similarity is no better than random choice.
 
 ## 3.2 B-content (no pose in B's query and keys): running
-## 3.3 Long history (41x41 map, 1,000-step prefix, 25 age buckets; A, B, C, D): queued
+## 3.3 Long history (41x41 map, 1,000-step prefix, 25 age buckets; A, B, C, D): moved to after Memory Maze (user, 25 Dec)
+
+## 3.4 Approved follow-ups on retrieval without pose (user, 25 Dec 2026, about 00:45 IST)
+**B-nopose-supervised (Bs, diagnostic).** B without pose plus a ranking loss with weight 1 on detached inputs (only
+the scorer qnet/knet is trained by it). Positives = the covering set (every past step j <= t-W that shows at least
+one in-map memory cell of the target view), weighted by the share of target memory cells each step shows; soft-target
+cross-entropy. Only targets with at least one covering step count. Scorer design chosen from the frozen-checkpoint
+study (below): query MLP from the current pose-free token (z_t, a_t), key MLP from the memory step, i.e. the same
+design as B without pose. Report: precision against the covering set and D's set, useful-retrieval rate, with E on
+the same measures. 3 seeds, revisit, after B-content and before the retrieval fixes.
+
+**Frozen-checkpoint scorer study (CPU).** Scorer designs trained on the frozen B-without-pose checkpoints with the same
+covering-set target, evaluated on held-out test episodes (teacher-forced test segment). Designs: current-latent query
+(linear, MLP), mean-pooled window query, h_t query (carries pose, flagged), neighbour keys (j-2..j+2), and the B-ctx
+query (MLP over [current pose-free token ; learned attention-pool over the window's pose-free tokens]).
+Results: `results/scorer_probe_s{0,1,2}.json`.
+
+**Retrieval fixes, each one change relative to B without pose** (grid, decoder, revisit, 3 seeds, same recipe):
+- B-soft2hard (Bh): approved as designed. During training the predictor attends over all valid candidates for the
+  first 20% of steps (bias log softmax(scores) + log(number kept), so uniform scores give C-like attention), then
+  the number kept falls geometrically to 8 between 20% and 50%, then hard top-8 exactly like B; evaluation hard top-8.
+- B-util (Bu): the scorer is also trained on predictive utility. Each step, up to 4 teacher-forced targets per episode
+  whose next view has at least one in-map memory cell (user change) and at least 16 candidates; candidates = the
+  scorer's top 8 + 8 random other valid candidates; u_j = CE(no memory) - CE(memory = {j}) with the current model,
+  no gradient (CE = mean per-cell cross-entropy of the decoded next view; the single item gets bias 0);
+  target p = softmax(u / tau), tau = max(std of u over the 16, tau_min) (user change); loss KL(p || softmax(scores
+  on detached inputs over the 16)), weight 1, trains only qnet/knet. The usual end-to-end gradient into the scorer
+  stays. Warm-up (user change): the loss starts once memory is used, see the proposed values below. Mean utility,
+  best-of-16 utility, the std and the share of floored targets are logged every 100 steps.
+- B-ctx: on hold; runs only if its frozen-study query beats the current design (60.7% on seed 0) by more than the
+  seed spread, reported first.
+- B-ctxkey: dropped (frozen study: no gain at 2.6x the scorer's cost).
+- A variant "helps" only if it beats B without pose on free-run memory accuracy in all 3 seeds and by more than the
+  seed spread.
+- Schedule (a): B-content -> Bs -> Bh and Bu -> (B-ctx if it qualifies) -> B-best (proposed after results) ->
+  Memory Maze timing test; long history after Memory Maze.
+
+**Implementation decisions (mine, for approval):**
+- tau_min = 0.002 and the warm-up threshold 0.005, from the measured utility scale (`scripts/util_scale.py`,
+  `results/util_scale.json`; 1,024 validation targets per checkpoint, nats per cell):
+
+  | checkpoint | best of 16, mean | top-8 mean | random-8 mean | std of u: p10 / median / p90 |
+  |---|---|---|---|---|
+  | B without pose s0, step 0 | 0.0010 | 0.0000 | 0.0000 | 0.0004 / 0.0005 / 0.0008 |
+  | B without pose s2, step 4k | 0.011 | 0.0019 | 0.0000 | 0.0013 / 0.0034 / 0.0129 |
+  | B without pose s0, final | 0.019 | 0.0028 | 0.0008 | 0.0014 / 0.0049 / 0.021 |
+  | B without pose s1, final | 0.018 | 0.0021 | -0.0028 | 0.0018 / 0.0067 / 0.030 |
+
+  tau_min = 0.002 is 4x the untrained noise level of the std and about the 25th percentile of trained targets, so
+  targets whose candidates differ only by noise get a near-uniform target instead of a sharp one.
+- Warm-up: the KL loss switches on when the 100-step EMA of the best-of-16 utility exceeds 0.005 (5x its untrained
+  value 0.001; trained checkpoints reach 0.011-0.019), and at the latest at 20% of training (step 3,000). The
+  switch-on step is logged and saved with the checkpoint. The mean single-item utility was not used as the signal
+  because it is negative for seed 1 (random memories hurt on average), so it might never trigger.
+- Bh runs one seed at a time, with Bu in a second lane: Bh's soft phase needs 4.3 GB and 6.4x B's step time
+  (measured, `scripts/time_fixes.py`), so two soft phases at once do not fit in 8 GB. Scheduling only.
+- Measured cost per step relative to B without pose: Bu +17%; Bh 6.4x (soft phase), about 1.05x at k = 40, 1x hard.
+
+**Memory Maze data fallback (user, 25 Dec).** If Google Drive still blocks the remaining train parts when the Memory
+Maze timing test is due, the study uses the trajectories already extracted and checked (currently 11,600, parts
+0-3), the same 50k steps and the same 500 held-out validation trajectories. Downloads keep retrying in the
+background, but the training set is not changed during a run.
 
 # Part 4: Memory Maze 9x9 (in preparation; no training yet)
 
@@ -554,5 +615,6 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
 
 ## 4.5 Open
 - Pose input: after B-content results.
+- Data fallback if Drive keeps blocking: approved, see 3.4 (use the 11,600 extracted trajectories).
 - Sweep details for the latent-matching weight (my proposal, pending): see the message of 2026-12-24 and
   MEMORY_MAZE_PLAN.md.
