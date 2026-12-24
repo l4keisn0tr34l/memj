@@ -7,3 +7,16 @@
 {"part": "part0", "n": 2900, "seconds": 191, "c_free_gb": 134.1}
 [17:54:56] verified and deleted /mnt/d/memory_maze_raw/9x9/train-part0.zip (D: free 23.1 GB, C: free 134.1 GB)
 [17:54:56] extract part1 (C: free 134.1 GB)
+[part1] 500/2900 (32s, C: free 134.0 GB)
+[part1] 1000/2900 (63s, C: free 133.9 GB)
+[part1] 1500/2900 (92s, C: free 133.9 GB)
+[part1] 2000/2900 (120s, C: free 133.9 GB)
+[part1] 2500/2900 (162s, C: free 132.7 GB)
+{"part": "part1", "n": 2900, "seconds": 204, "c_free_gb": 131.7}
+[17:58:21] verified and deleted /mnt/d/memory_maze_raw/9x9/train-part1.zip (D: free 33.2 GB, C: free 131.7 GB)
+[17:58:21] download part2 (D: free 33.2 GB)
+To: /mnt/d/memory_maze_raw/9x9/train-part2.zip
+
+[18:14:01] extract part2 (C: free 130.9 GB)
+[part2] 500/2900 (42s, C: free 129.4 GB)
+[part2] 1000/2900 (82s, C: free 128.2 GB)

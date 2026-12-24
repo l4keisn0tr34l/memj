@@ -101,3 +101,21 @@ Round 2
 
 ## Design proposal (PENDING APPROVAL, sent 2026-12-24)
 See the message to the user; recorded here once approved.
+
+Round 3 (2026-12-24)
+1. z-hat gap: option 3, latent-matching loss ||head(h_t) - sg(z_{t+1})||^2 next to the image loss; LayerNorm without
+   affine on z and on the head output; weight chosen by a short sweep on A (~3 values), judged on validation free-run
+   accuracy, then fixed for all variants. A seed 0 to 5k, measure the gap like the grid diagnostic, send before
+   other runs; A seed 0 resumes.
+2. Grid: long-history unchanged; gap added to grid discussion with flags; propose (not start) A, B, D x 3 rerun with
+   option 3 (GRID_LATENT_MATCH_PROPOSAL.md).
+3. 4.3 choices all approved; subset rule only as a fallback from the full 29k.
+4. B-content results to be sent with a note on how they interact with the z-hat gap.
+
+## Sweep proposal for the latent-matching weight (PENDING APPROVAL)
+- lambda in {0.01, 0.1, 1} (image MSE on [0,1] pixels is ~0.01; latent MSE on LayerNorm-ed vectors starts ~2).
+- Each sweep run = A seed 0 on the full 50k-step schedule; all three stop at 5k for the gap check (sent to user),
+  continue to 10k, selection at 10k; the winner resumes to 50k.
+- Selection metric: judge accuracy on ray-cast-visible tiles of predicted frames, free-run horizons 1-100 from
+  t0 = 500..900, on 500 validation trajectories (last 500 of the 29k by sorted name, excluded from world-model
+  and judge training).

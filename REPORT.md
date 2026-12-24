@@ -115,13 +115,13 @@ Paired B − A, free-running 1–100: memory −1.2 ± 0.9 pp (per seed −1.2, 
   - **D is not a ceiling.** In free-running, B ≥ D from 26 steps on, and at exact horizon 100 D (54.6) is below both B and C. D's indices are fixed by the true trajectory, and as the rollout proceeds 30% of what D retrieves are the model's own generated latents (share real falls to 70% at 51–100). Its greedy cover is also not optimised for prediction (its useful rate, 70%, is below B's 83%).
   - **Precision against the oracle is a weak measure.** B matches D's accuracy while only 48% of its retrieved steps are in D's set. B retrieves different but equally useful steps; precision against D should not be read as retrieval quality.
 
-**Does B lose accuracy on novel cells compared with A?** Not in free-running: B is +24.0 ± 0.9 pp above A on novel cells, because A's rollout drifts into nonsense (below the majority baseline from somewhere between steps 10 and 25 onwards) and B's does not. In **teacher-forced** mode, yes, slightly: B is −2.2 ± 0.2 pp below A on novel cells, and so are the other variants that attend to long memory (C −3.4, D −2.2). This small trade-off is consistent across seeds. It may reflect capacity (the retrieval variants have 4 self-attention layers to A's 5, to match parameters) or attention to memory distracting from the local prediction; this pilot does not separate the two.
+**Does B lose accuracy on novel cells compared with A?** Not in free-running: B is +24.0 ± 0.9 pp above A on novel cells (caveat found later: this may partly reflect mixing of two latent spaces, see 1.7), because A's rollout drifts into nonsense (below the majority baseline from somewhere between steps 10 and 25 onwards) and B's does not. In **teacher-forced** mode, yes, slightly: B is −2.2 ± 0.2 pp below A on novel cells, and so are the other variants that attend to long memory (C −3.4, D −2.2). This small trade-off is consistent across seeds. It may reflect capacity (the retrieval variants have 4 self-attention layers to A's 5, to match parameters) or attention to memory distracting from the local prediction; this pilot does not separate the two.
 
 **In the control setting, is B no worse than A?** Slightly worse on novel cells, not clearly on memory cells (free-running 1–100). Memory: −1.2 ± 0.9 pp (per seed −1.2, −2.3, 0.0), small and not consistent across seeds. Novel: −3.2 ± 0.3 pp (per seed −3.6, −3.1, −2.9), consistent. In teacher-forced mode B is within 0.6 pp of A (memory 42.0 vs 42.0, in-window 94.0 vs 94.6). Note that in the control setting every variant's free-running accuracy collapses to 15–17% on memory cells, below the majority-class baseline (22.7%), so all models are poor there and the comparison is between failures.
 
 **Does B's advantage grow or shrink with horizon?** It grows: B − A on memory cells is +11.5 pp at horizon 1, +27.3 at 2–10, +42.4 at 11–25, +45.0 at 26–50, +46.2 at 51–100. Most of the growth is A collapsing: A's memory accuracy falls from 53.5% to 13.9%, while B falls only from 65.0% to 60.1% (56.7% at exactly h = 100). B's advantage over C shrinks with horizon and reverses at the end (+2.7 pp at h = 1, −0.7 pp at 51–100).
 
-**Where A falls relative to the trivial baselines.** In free-running mode A falls below both baselines (majority class 22.6%, copy last real observation 21.4%) on memory cells from somewhere between horizons 10 and 25 onwards, and ends at 13.9% (51–100), around the level of guessing by cell-type frequency. G and F end only slightly above the baselines. In teacher-forced mode every model is far above both baselines (A 55.5% vs 40.3% copy-last on memory cells).
+**Where A falls relative to the trivial baselines.** (Caveat found later: possibly partly caused by mixing two latent spaces, see 1.7.) In free-running mode A falls below both baselines (majority class 22.6%, copy last real observation 21.4%) on memory cells from somewhere between horizons 10 and 25 onwards, and ends at 13.9% (51–100), around the level of guessing by cell-type frequency. G and F end only slightly above the baselines. In teacher-forced mode every model is far above both baselines (A 55.5% vs 40.3% copy-last on memory cells).
 
 ## 1.6 Other observations
 - **Random retrieval (E) recovers about half of the gap** (40.4% vs A 18.1%, D 60.8%) in free-running, but only +1.1 pp in teacher-forced mode. Random real latents of the same map, placed using their pose, anchor the rollout against drift; the learned scorer adds another +20.8 pp on top.
@@ -134,6 +134,20 @@ Paired B − A, free-running 1–100: memory −1.2 ± 0.9 pp (per seed −1.2, 
 - One environment, one episode length (300 steps), one W and k. Full history (C) is cheap at this length, so the comparison against selective retrieval is not yet tested where it matters.
 - Every variant receives pose as input (approved change 1). This makes the retrieval easier: B's query and keys include pose, so B may be doing little more than a position lookup. The proposed B-content follow-up tests this.
 - Novel cells are 0.75% of test cells, so novel-cell numbers have large error bars at short horizons.
+- **Two latent spaces in free-running rollouts (found after the study; Part 4.4, section 2.6 e).** In the decoder version
+  a prediction z-hat = head(h_t) is appended to the history as it is, and nothing trains it to match the encoder's
+  latent of the same frame. Measured on the final checkpoints, z-hat is nearly as far from the real latent of the
+  same frame as two unrelated frames are (cos 0.46-0.49; G 0.29), and the decoder reads real latents at only 57-60%
+  cell accuracy (G 45%). So in free-running rollouts the window and memory mix real latents (prefix) with z-hat
+  (generated steps), and the model was trained on such mixed histories only through 4-step rollouts. Two results may
+  be partly caused by this: **A's free-running collapse below the trivial baselines** (A's window fills with z-hat
+  after 16 steps, a space it saw only briefly in training), and **B's free-running advantage on novel cells** (B keeps
+  attending to real prefix latents, which keeps part of its input in the familiar space; that advantage may then
+  reflect latent-space familiarity as well as memory content). Pose input may have helped B bridge the two spaces:
+  its retrieval query and keys include pose, which is identical for real and generated steps, while the latents are
+  not. The comparison between variants is still like-for-like (every variant has the same mixing), but these two
+  conclusions are flagged as possibly confounded. A grid rerun of A, B, D with a latent-matching loss is proposed
+  (GRID_LATENT_MATCH_PROPOSAL.md) to check which conclusions survive.
 - 3 seeds. Seed-to-seed spread is small (mostly < 1 pp), but 3 seeds cannot detect rare failure modes.
 
 ## 1.8 Assessment
@@ -463,7 +477,18 @@ restricted to real memories, raw latent similarity is no better than random choi
   Secondary: probe on z applied to z-hat (option b), with transfer measured on one-step predictions.
   Option c (current-frame reconstruction loss) rejected.
 
-## 4.3 Choices I made that still need the user's approval
+### Approved by the user (2026-12-24, third round)
+- z-hat gap in Memory Maze: option 3. Latent-matching loss ||head(h_t) - sg(z_{t+1})||^2 next to the image loss,
+  with LayerNorm without learnable scale/shift on z (encoder output) and on the head output, so the encoder cannot
+  shrink z to game the loss. Loss weight chosen by a short sweep on variant A (about 3 values), judged on validation
+  free-run accuracy, then fixed for ALL variants.
+- A seed 0 trained to 5k steps first; the z-hat / z gap measured as in the grid diagnostic and sent to the user before
+  any other run. A seed 0 then resumes (not retrained).
+- Grid: long-history run unchanged. z-hat gap added to the grid discussion (1.7) with the two flagged conclusions;
+  a grid rerun of A, B, D x 3 seeds with option 3 proposed, not started.
+- All ten choices of 4.3 approved; choice 9's subset rule applies only if we fall back from the full 29k.
+
+## 4.3 Choices I made (all ten approved by the user, 2026-12-24)
 1. Image loss: MSE on pixels scaled to [0, 1], mean over pixels and channels.
 2. Judge architecture: the same CNN layout as the world-model encoder (4 conv 4x4 stride 2,
    32-64-128-256), flatten, concat agent_pos (scaled to [-1, 1]) + agent_dir, MLP 2x512 (LayerNorm, ELU);
@@ -505,4 +530,6 @@ further apart than consecutive frames. The decoder (trained only on z-hat) reads
 z-hat for generated steps); B's free-run query comes from z-hat tokens, its prefix keys from real z.
 
 ## 4.5 Open
-- Pose input: after B-content results. z-hat / z gap: how to handle in Memory Maze (sent to the user).
+- Pose input: after B-content results.
+- Sweep details for the latent-matching weight (my proposal, pending): see the message of 2026-12-24 and
+  MEMORY_MAZE_PLAN.md.
