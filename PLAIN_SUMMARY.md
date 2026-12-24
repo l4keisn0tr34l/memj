@@ -1,6 +1,6 @@
 # What we did and what we found, in plain language
 
-*Last updated 25 Dec 2026, 00:35 IST. The full technical report with every number is REPORT.md.*
+*Last updated 25 Dec 2026, 00:23 IST. The full technical report with every number is REPORT.md.*
 
 ## The question
 
