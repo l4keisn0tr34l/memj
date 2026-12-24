@@ -57,12 +57,18 @@ We also ran a "control" world where remembered squares are secretly changed afte
 
 ## Follow-ups in progress
 
-- **Lookup without position ("B-content").**
-  - First result, one of three training runs: without position, the learned lookup is no better than random picks (about 37% versus random's 40%). Its preferences are almost flat: it barely prefers any past moment over another.
-  - So in this setup, B's success seems to depend on knowing its position.
-  - We are now testing *why*. Is the information to find the right moments missing from the model's internal codes, or is it there and the model just never learned to use it?
-  - Early sign: when a separate small "picker" is trained directly to find the right moments from the same codes, it does much better than random (about 60% of its picks are useful, against about 18% for random). So the information seems to be there, and the learning signal is the weak part. This is preliminary.
-- **Long history.** A bigger maze (41 by 41) with a 1,000-step real walk before imagining. This is where looking at everything gets expensive and selective lookup could pay off. Training runs after B-content, about 12 hours.
+- **Lookup without position ("B-content"): done, all three training runs.**
+  - Without position, the learned lookup is slightly *worse* than random picks: about 36% against random's 40%, worse in every run.
+  - It still beats no memory at all (36% against 18%), but only because having any real past frames helps. Random picks of real past frames give 42%.
+  - Its preferences are almost flat. It barely prefers any past moment over another, and the 8 moments it picks tend to overlap (similar frames), so together they show less of the maze than 8 random picks would.
+  - So in this setup, B's success depends on knowing its position.
+  - **Why it fails:** when a separate small "picker" is trained directly to find the right moments from the same internal codes, about 60% of its picks are useful, against about 18% for random. This held on both runs checked so far. The information is there; the model just never learns to use it from its normal training signal.
+- **Fixing lookup without position (running now).** Three separate fixes, each changing one thing, three training runs each:
+  - teaching the picker directly which past moments show the target (a check that this can work inside the model);
+  - teaching the picker from how much each past moment actually improves the prediction;
+  - letting the model look softly at all past moments early in training, then narrowing to 8.
+  Results by about midday on 25 December (India time).
+- **Long history.** A bigger maze (41 by 41) with a 1,000-step real walk before imagining. This is where looking at everything gets expensive and selective lookup could pay off. Moved to after Memory Maze (about 12 hours).
 - **Memory Maze**, a standard published benchmark (3D mazes seen from the agent's eyes, 1,000-step walks), so our results can be compared with other people's. We have:
   - downloaded the data and checked it;
   - built and tested a tool that works out which maze tiles the agent can actually see at each moment;
@@ -72,4 +78,4 @@ We also ran a "control" world where remembered squares are secretly changed afte
 
 ## In one sentence
 
-Letting a world model look up the right moments from its past keeps its long imagined walks accurate, as well as perfect lookup does, in a small maze. Whether this beats simply looking at everything, still works without knowing its position, and holds on a standard benchmark is what we are testing now.
+Letting a world model look up the right moments from its past keeps its long imagined walks accurate, as well as perfect lookup does, in a small maze. Without knowing its position, it currently picks no better than random. Whether that can be fixed, whether lookup beats simply looking at everything, and whether it holds on a standard benchmark is what we are testing now.

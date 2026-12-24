@@ -422,7 +422,51 @@ rate 29.5%. Control setting unchanged (16.4%). Teacher-forced F-real equals F ex
 there), as it should. So F's weakness in free-running was partly retrieving its own generated steps, but even
 restricted to real memories, raw latent similarity is no better than random choice.
 
-## 3.2 B-content (no pose in B's query and keys): running
+## 3.2 B-content: B without pose in its retrieval query and keys (3 seeds x revisit/control; done 25 Dec 02:01 IST)
+Same recipe, 15k steps; pose still enters the window and memory tokens, only the scorer's query (z_t + a_t) and keys
+(z_j) are pose-free. Full tables: `results/bcontent.md` (`scripts/bcontent_report.py`). Revisit, memory cells,
+horizons 1-100, mean ± std over 3 seeds:
+
+| | free-running | teacher-forced | precision vs D's set (FR) | useful rate = precision vs covering set (FR) | share real (FR) |
+|---|---|---|---|---|---|
+| B without pose | 36.1 ± 1.0 | 56.2 ± 0.1 | 2.8 ± 0.7 | 19.9 ± 2.3 | 98.7 |
+| B (pose) | 61.2 ± 0.3 | 64.5 ± 0.1 | 48.0 ± 3.0 | 82.5 ± 0.6 | 84.3 |
+| A window | 18.1 ± 0.6 | 55.5 ± 0.1 | - | - | - |
+| D oracle | 60.8 ± 0.4 | 65.5 ± 0.1 | 100 | 70.2 | 78.5 |
+| E random | 40.4 ± 0.3 | 56.6 ± 0.2 | 3.5 | 18.5 | 86.3 |
+| E-real (random, real items only) | 42.0 ± 0.5 | - | - | - | 100 |
+
+Paired per-seed differences, free-running memory 1-100: B without pose − E: -4.2 / -5.8 / -3.1; − E-real: -5.7 /
+-6.7 / -5.4; − A: +18.9 / +15.6 / +19.2; − B: -24.2 / -26.5 / -24.8. Teacher-forced − E: -0.0 / -0.4 / -0.7.
+Control setting: all of B without pose, B, A, D, E within 15.2-16.7% free-running (memory uninformative), as expected.
+
+**Interpretation.**
+- Without pose, learned retrieval is no better than random: it is slightly worse than E in every seed, free-running
+  and teacher-forced, and its precision against D's set (2.3-2.8%) is below chance (3.5%).
+- Its large gain over A (+17.9 pp) disappears entirely against E-real. All of it comes from having some real
+  memories in the context, not from choosing them.
+- So in the original study, B's advantage over E (+20.8 pp) relies on pose in the retrieval query and keys.
+- The scores are nearly flat. Entropy over all candidates is 0.83-0.84 (B: 0.26), and over the selected 8 it is 0.995
+  (B: 0.61). Mean top-1 probability is 0.027 (B: 0.49). The softmax weights are almost uniform, so the predictor
+  gets little gradient signal about which item mattered.
+- Why it is below random, not just at random: the frozen-checkpoint study (3.4) shows its own picks cover only 26-33%
+  of the target's memory cells (weighted coverage), against 55% for random picks. Its 8 items overlap: they are
+  similar, redundant steps. This also explains its 98.7% real share. It tends to pick prefix steps, which by itself
+  should help (E-real beats E by 1.6 pp), but the redundancy costs more.
+- The latents do contain the information. A scorer trained directly on the frozen latents finds covering steps 60%
+  of the time (random 18.5%). The failure is in the end-to-end learning signal, not in the representation.
+
+**Interaction with the z-hat gap (4.4).**
+- Free-running feeds generated latents z-hat back, and on the grid these lie far from encoder latents (cosine about
+  0.47). Without pose, the free-run query is built from z-hat while the keys of the prefix are real z, so content
+  matching gets harder after the prefix.
+- B with pose avoids this, because the pose part of the query is exact whatever the latent.
+- But the z-hat gap is not the main cause here. B without pose is already at chance in teacher-forced mode (precision
+  2.3%, equal to E on accuracy), where queries are real latents.
+- The extra free-running deficit against E (-4.3 pp, against -0.4 pp teacher-forced) is consistent with the gap
+  making a poor scorer slightly worse. It is also consistent with the redundancy effect compounding over the rollout.
+  These results cannot separate the two. The planned grid latent-matching rerun (A, B, D, B without pose with option
+  3) would test the first.
 ## 3.3 Long history (41x41 map, 1,000-step prefix, 25 age buckets; A, B, C, D): moved to after Memory Maze (user, 25 Dec)
 
 ## 3.4 Approved follow-ups on retrieval without pose (user, 25 Dec 2026, about 00:45 IST)
