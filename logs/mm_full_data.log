@@ -1,3 +1,9 @@
 [17:51:45] extract part0 (C: free 134.2 GB)
 [part0] 500/2900 (33s, C: free 134.1 GB)
 [part0] 1000/2900 (66s, C: free 134.1 GB)
+[part0] 1500/2900 (97s, C: free 134.1 GB)
+[part0] 2000/2900 (128s, C: free 134.1 GB)
+[part0] 2500/2900 (158s, C: free 134.1 GB)
+{"part": "part0", "n": 2900, "seconds": 191, "c_free_gb": 134.1}
+[17:54:56] verified and deleted /mnt/d/memory_maze_raw/9x9/train-part0.zip (D: free 23.1 GB, C: free 134.1 GB)
+[17:54:56] extract part1 (C: free 134.1 GB)

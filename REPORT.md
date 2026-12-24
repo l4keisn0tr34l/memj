@@ -1,6 +1,6 @@
 # Pilot report: selective retrieval of past latents for long-horizon world-model prediction
 
-*Status: complete. All 66 runs finished (42 original + 24 extension), none failed. Part 1: original study. Part 2: JEPA-style and JEDI-like extension, with the cross-architecture answer in 2.3. The answers to the five questions asked before reading the results are after Part 2.*
+*Status: complete. All 66 runs finished (42 original + 24 extension), none failed. Part 1: original study. Part 2: JEPA-style and JEDI-like extension, with the cross-architecture answer in 2.3. The answers to the five questions asked before reading the results are after Part 2. Part 3: follow-ups (F-real done; B-content and long history running). Part 4: Memory Maze (in preparation).*
 
 Full generated tables: `results/summary.md` (every category, horizon bin, mode, secondary all-cells tables, per-run meta). Plots: `figures/`. Validation curves: `figures/val_curves/`. Convergence check: `results/convergence.md`.
 
@@ -148,7 +148,7 @@ There is a clear signal: in free-running rollouts, retrieving real past latents 
 
 # Part 2: JEPA-style and JEDI-like extension (A, B, D, E; revisit; 3 seeds)
 
-All 24 runs finished; none failed. Same data, splits, seeds (0, 1, 2), 15k steps, optimiser and evaluation as Part 1 (revisit setting only, approved change 2).
+"JEDI-like" here means **a predictor with a diffusion head** (user's wording), not a reimplementation of any published JEDI model. All 24 runs finished; none failed. Same data, splits, seeds (0, 1, 2), 15k steps, optimiser and evaluation as Part 1 (revisit setting only, approved change 2).
 
 **How these models are read out.** Neither architecture has a pixel/cell decoder: they predict the latent of the next observation as produced by an EMA target encoder (stop-gradient), with a variance–covariance regulariser against collapse. To score cells, a probe (MLP, 4000 steps, batch 2048, lr 1e-3) is trained *after* the world model on frozen target-encoder latents of real training observations, then applied to the predicted latents (approved change 5). On real latents of test-segment observations this probe reads 97–98% of cells correctly in every run, so the readout is not the bottleneck (it bounds what the tables can show at ≈97–98%). Because the readout differs from the decoder's, absolute numbers should not be compared across architectures; compare variants within an architecture.
 
@@ -182,7 +182,7 @@ Retrieval (B, free-running 1–100): 85.4% of retrieved items real, precision vs
 
 Drift trade-off: as for the decoder, B is better than A on novel cells in free-running (+21.8 ± 2.0 pp) and slightly worse teacher-forced (−2.3 ± 1.4 pp; D −0.7, E −0.2).
 
-## 2.2 JEDI-like (latent diffusion denoiser conditioned on the window, plus retrieved latents for B/D/E; JEPA-style target; end to end)
+## 2.2 JEDI-like: a predictor with a diffusion head (the denoiser is conditioned on the predictor's features from the window, plus retrieved latents for B/D/E; JEPA-style target; trained end to end)
 
 The predictor's output conditions a denoiser (MLP, 1.6M parameters, predicts the clean latent; cosine schedule with 1000 training steps; 50-step deterministic DDIM at evaluation, approved change 4). At evaluation 8 futures are sampled per rollout, each rolled out on its own; memory receives that sample's own generated latents. Main table = **per-sample accuracy** (each of the 8 samples scored separately, then averaged).
 
@@ -253,6 +253,42 @@ Parameter counts exclude the EMA target encoder (a non-trained copy) and the eva
 - Readout by a post-hoc probe, so absolute accuracies are not comparable with the decoder's.
 - JEPA-B seed spread (55–64%) is large; more seeds would be needed to pin down the JEPA closure.
 - Design details of the extension that I chose and that were not separately approved: VC regulariser weights (variance 1.0, covariance 0.04), EMA momentum 0.996 → 1.0 (cosine), LayerNorm without affine parameters on the encoder output (JEPA/JEDI only), the denoiser predicting the clean latent rather than the noise, and the probe recipe (4000 steps, batch 2048, lr 1e-3). They are identical for every variant within an architecture.
+
+## 2.6 Diagnostics (evaluation only, no retraining; requested by the user)
+
+**EMA note.** The target encoder's momentum follows a cosine schedule from 0.996 to 1.0, so by the end of training
+the target encoder no longer updates: it is frozen at the end. That can widen any gap between online and target
+latents (the online encoder keeps learning, the target does not).
+
+**(a) Online vs target encoder, same real observations, final checkpoint** (pilot/diag_latent.py,
+results/diag_latent.json). Cosine similarity 0.997-0.998, L2 distance 0.68-0.89 in every JEPA and JEDI run. For
+scale: latent norm 11.31, L2 between latents of different observations 15.98. The two encoders are nearly
+identical.
+
+**(b) Share of real (not generated) items among B's retrievals in free-running rollouts**: decoder 84.3%, JEPA
+85.4%, JEDI 86.1%. B draws on real prefix memories at the same rate in all three architectures.
+
+**(c) Re-evaluating A, B and D with every real step (window and memory) encoded by the target encoder**, so memory
+holds one latent space (pilot/diag_closure.py). B's closure of the A-D gap, before -> after:
+
+| | free-running | teacher-forced |
+|---|---|---|
+| JEPA | 0.80 -> 0.80 | 0.49 -> 0.49 |
+| JEDI (per sample) | 0.79 -> 0.79 | 0.31 -> 0.31 |
+
+Per-seed accuracies change by at most 0.1 pp. Teacher-forced memory is entirely real latents, yet teacher-forced
+closure is the lowest; so mixing online and target latents is not why B falls short of D in these architectures.
+
+**(d) JEDI sample spread (8 samples, one-step teacher-forced).** Mean pairwise L2 between samples 7.5-8.3; sample
+to real target 7.8-8.6; mean of the 8 samples to target 5.9-6.6; between different observations 15.96. Cell
+disagreement between samples: memory cells 63-83% free-running; teacher-forced 18-20% in-window and 50-60%
+memory. The samples are **not** nearly identical: the diffusion head does use the noise, and its samples are too
+spread out (each sample is about half as far from the target as an unrelated observation), not collapsed.
+
+**(e) Decoder version: predicted vs real latents (z-hat vs z).** See Part 4.4: on the grid, a one-step prediction
+z-hat = head(h_t) is nearly as far from the real latent of the same frame as two unrelated frames are
+(cos 0.46-0.49; G 0.29), and the decoder reads real latents at only 57-60% cell accuracy. Free-run histories
+and B's memory therefore mix two latent spaces in the decoder version too; retrieval still matched the oracle.
 
 ---
 
@@ -360,6 +396,20 @@ tests/test_models.py::test_free_running_ignores_test_segment_observations[jedi-G
 - JEPA/JEDI: the encoder adds a LayerNorm without affine parameters on its output; EMA target encoder (momentum 0.996 → 1.0, cosine); VC regulariser variance 1.0, covariance 0.04; JEDI denoiser MLP (hidden 256, 3 adaLN blocks, 1.6M parameters) predicting the clean latent, cosine ᾱ schedule with 1000 steps, 50-step DDIM (η = 0), 8 samples at evaluation; probe 4000 steps, batch 2048, lr 1e-3 on frozen target-encoder latents.
 - Encoder training check: every run's encoder changed substantially between `ckpt_init.pt` and `ckpt_final.pt` (relative L2 change: decoder 2.24–2.58, JEPA 1.68–1.71, JEDI 1.58–1.59; per-run values in `results/summary.md`).
 - Stage 4 was driven by `scripts/autopilot.sh` after the first launch (it waited for `stage4_full.sh`, reran anything unfinished, then ran Stage 5); logs in `logs/stage4_*.log`, `logs/autopilot.log`, per-run logs in `logs/runs/`.
+
+# Part 3: Follow-ups (approved 2026-12-24)
+
+## 3.1 F-real: similarity retrieval restricted to real prefix steps (evaluation only)
+F's candidates restricted to real (prefix) steps in free-running rollouts; same checkpoints
+(result_freal.json in runs/dec_*_F_s*). Revisit, free-running, memory cells 1-100: F 24.8% -> F-real
+39.9 ± 1.1%, about equal to random retrieval E (40.4%) and far below learned retrieval B (61.2%). By horizon bin
+53.6 / 50.2 / 42.3 / 37.0 / 38.2. Novel 30.6%, in-window 46.3%. Precision against D's set 11.4%, useful-retrieval
+rate 29.5%. Control setting unchanged (16.4%). Teacher-forced F-real equals F exactly (all candidates are real
+there), as it should. So F's weakness in free-running was partly retrieving its own generated steps, but even
+restricted to real memories, raw latent similarity is no better than random choice.
+
+## 3.2 B-content (no pose in B's query and keys): running
+## 3.3 Long history (41x41 map, 1,000-step prefix, 25 age buckets; A, B, C, D): queued
 
 # Part 4: Memory Maze 9x9 (in preparation; no training yet)
 
