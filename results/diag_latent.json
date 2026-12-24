@@ -1,0 +1,326 @@
+{
+ "jepa_revisit_A_s0": {
+  "encoder_gap": {
+   "cos_online_target": 0.997717022895813,
+   "l2_online_target": 0.7567592263221741,
+   "l2_between_different_obs_target": 15.981703758239746,
+   "cos_between_different_obs_target": -0.00024055429094005376,
+   "latent_norm_target": 11.311043739318848
+  }
+ },
+ "jepa_revisit_A_s1": {
+  "encoder_gap": {
+   "cos_online_target": 0.9981666803359985,
+   "l2_online_target": 0.6782909035682678,
+   "l2_between_different_obs_target": 15.982625961303711,
+   "cos_between_different_obs_target": -0.00030946964398026466,
+   "latent_norm_target": 11.31135368347168
+  }
+ },
+ "jepa_revisit_A_s2": {
+  "encoder_gap": {
+   "cos_online_target": 0.9975523948669434,
+   "l2_online_target": 0.782229483127594,
+   "l2_between_different_obs_target": 15.982209205627441,
+   "cos_between_different_obs_target": -0.00027504339232109487,
+   "latent_norm_target": 11.311180114746094
+  }
+ },
+ "jepa_revisit_B_s0": {
+  "encoder_gap": {
+   "cos_online_target": 0.9968604445457458,
+   "l2_online_target": 0.8881060481071472,
+   "l2_between_different_obs_target": 15.98229694366455,
+   "cos_between_different_obs_target": -0.0002529533230699599,
+   "latent_norm_target": 11.311477661132812
+  }
+ },
+ "jepa_revisit_B_s1": {
+  "encoder_gap": {
+   "cos_online_target": 0.9972735047340393,
+   "l2_online_target": 0.827892005443573,
+   "l2_between_different_obs_target": 15.98194694519043,
+   "cos_between_different_obs_target": -0.0002022620028583333,
+   "latent_norm_target": 11.31151008605957
+  }
+ },
+ "jepa_revisit_B_s2": {
+  "encoder_gap": {
+   "cos_online_target": 0.9972680807113647,
+   "l2_online_target": 0.8290348052978516,
+   "l2_between_different_obs_target": 15.982239723205566,
+   "cos_between_different_obs_target": -0.00024311206652782857,
+   "latent_norm_target": 11.311491012573242
+  }
+ },
+ "jepa_revisit_D_s0": {
+  "encoder_gap": {
+   "cos_online_target": 0.9972571134567261,
+   "l2_online_target": 0.8309116363525391,
+   "l2_between_different_obs_target": 15.983841896057129,
+   "cos_between_different_obs_target": -0.0005157326231710613,
+   "latent_norm_target": 11.311124801635742
+  }
+ },
+ "jepa_revisit_D_s1": {
+  "encoder_gap": {
+   "cos_online_target": 0.9979149699211121,
+   "l2_online_target": 0.7250257134437561,
+   "l2_between_different_obs_target": 15.981710433959961,
+   "cos_between_different_obs_target": -0.00025368103524670005,
+   "latent_norm_target": 11.311084747314453
+  }
+ },
+ "jepa_revisit_D_s2": {
+  "encoder_gap": {
+   "cos_online_target": 0.9974155426025391,
+   "l2_online_target": 0.8061335682868958,
+   "l2_between_different_obs_target": 15.984183311462402,
+   "cos_between_different_obs_target": -0.0005612619570456445,
+   "latent_norm_target": 11.311104774475098
+  }
+ },
+ "jepa_revisit_E_s0": {
+  "encoder_gap": {
+   "cos_online_target": 0.9972692131996155,
+   "l2_online_target": 0.82796710729599,
+   "l2_between_different_obs_target": 15.981412887573242,
+   "cos_between_different_obs_target": -0.00014025818381924182,
+   "latent_norm_target": 11.311450004577637
+  }
+ },
+ "jepa_revisit_E_s1": {
+  "encoder_gap": {
+   "cos_online_target": 0.9973987340927124,
+   "l2_online_target": 0.8076117038726807,
+   "l2_between_different_obs_target": 15.983479499816895,
+   "cos_between_different_obs_target": -0.0003869706706609577,
+   "latent_norm_target": 11.311494827270508
+  }
+ },
+ "jepa_revisit_E_s2": {
+  "encoder_gap": {
+   "cos_online_target": 0.9977137446403503,
+   "l2_online_target": 0.7581163644790649,
+   "l2_between_different_obs_target": 15.985836029052734,
+   "cos_between_different_obs_target": -0.0007226116140373051,
+   "latent_norm_target": 11.311312675476074
+  }
+ },
+ "jedi_revisit_A_s0": {
+  "encoder_gap": {
+   "cos_online_target": 0.9980019927024841,
+   "l2_online_target": 0.7070860862731934,
+   "l2_between_different_obs_target": 15.985457420349121,
+   "cos_between_different_obs_target": -0.0005587812047451735,
+   "latent_norm_target": 11.311812400817871
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 7.844680309295654,
+   "mean_l2_sample_to_target": 8.120567321777344,
+   "l2_sample_mean_to_target": 6.243245601654053,
+   "l2_between_different_obs": 15.961596488952637,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_A_s1": {
+  "encoder_gap": {
+   "cos_online_target": 0.997157633304596,
+   "l2_online_target": 0.8423555493354797,
+   "l2_between_different_obs_target": 15.982159614562988,
+   "cos_between_different_obs_target": -0.00014064904826227576,
+   "latent_norm_target": 11.311965942382812
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 7.846107006072998,
+   "mean_l2_sample_to_target": 8.11109447479248,
+   "l2_sample_mean_to_target": 6.2305169105529785,
+   "l2_between_different_obs": 15.946057319641113,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_A_s2": {
+  "encoder_gap": {
+   "cos_online_target": 0.9978293776512146,
+   "l2_online_target": 0.7367145419120789,
+   "l2_between_different_obs_target": 15.984585762023926,
+   "cos_between_different_obs_target": -0.00045418497757054865,
+   "latent_norm_target": 11.311856269836426
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 7.976809978485107,
+   "mean_l2_sample_to_target": 8.21008586883545,
+   "l2_sample_mean_to_target": 6.288284778594971,
+   "l2_between_different_obs": 15.9514741897583,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_B_s0": {
+  "encoder_gap": {
+   "cos_online_target": 0.9969912767410278,
+   "l2_online_target": 0.8667227029800415,
+   "l2_between_different_obs_target": 15.980921745300293,
+   "cos_between_different_obs_target": 4.952010840497678e-06,
+   "latent_norm_target": 11.311870574951172
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 8.106786727905273,
+   "mean_l2_sample_to_target": 8.411033630371094,
+   "l2_sample_mean_to_target": 6.472946643829346,
+   "l2_between_different_obs": 15.970748901367188,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_B_s1": {
+  "encoder_gap": {
+   "cos_online_target": 0.9973397254943848,
+   "l2_online_target": 0.8144715428352356,
+   "l2_between_different_obs_target": 15.982364654541016,
+   "cos_between_different_obs_target": -0.0001653416984481737,
+   "latent_norm_target": 11.311929702758789
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 8.186895370483398,
+   "mean_l2_sample_to_target": 8.39277172088623,
+   "l2_sample_mean_to_target": 6.411730766296387,
+   "l2_between_different_obs": 15.951210021972656,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_B_s2": {
+  "encoder_gap": {
+   "cos_online_target": 0.9970963597297668,
+   "l2_online_target": 0.8507482409477234,
+   "l2_between_different_obs_target": 15.98273754119873,
+   "cos_between_different_obs_target": -0.00021779008966404945,
+   "latent_norm_target": 11.31187629699707
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 8.229689598083496,
+   "mean_l2_sample_to_target": 8.42233657836914,
+   "l2_sample_mean_to_target": 6.4283928871154785,
+   "l2_between_different_obs": 15.950325012207031,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_D_s0": {
+  "encoder_gap": {
+   "cos_online_target": 0.9978007674217224,
+   "l2_online_target": 0.7415786385536194,
+   "l2_between_different_obs_target": 15.979894638061523,
+   "cos_between_different_obs_target": 0.0001366924261674285,
+   "latent_norm_target": 11.311824798583984
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 7.543544769287109,
+   "mean_l2_sample_to_target": 7.766915321350098,
+   "l2_sample_mean_to_target": 5.953594207763672,
+   "l2_between_different_obs": 15.956659317016602,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_D_s1": {
+  "encoder_gap": {
+   "cos_online_target": 0.9975429177284241,
+   "l2_online_target": 0.7838667035102844,
+   "l2_between_different_obs_target": 15.98121452331543,
+   "cos_between_different_obs_target": -4.770479063154198e-05,
+   "latent_norm_target": 11.311781883239746
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 7.826430797576904,
+   "mean_l2_sample_to_target": 8.091889381408691,
+   "l2_sample_mean_to_target": 6.217705249786377,
+   "l2_between_different_obs": 15.957408905029297,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_D_s2": {
+  "encoder_gap": {
+   "cos_online_target": 0.9976476430892944,
+   "l2_online_target": 0.7669914364814758,
+   "l2_between_different_obs_target": 15.983015060424805,
+   "cos_between_different_obs_target": -0.0002660680329427123,
+   "latent_norm_target": 11.311827659606934
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 7.560787677764893,
+   "mean_l2_sample_to_target": 7.849240303039551,
+   "l2_sample_mean_to_target": 6.044300079345703,
+   "l2_between_different_obs": 15.955782890319824,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_E_s0": {
+  "encoder_gap": {
+   "cos_online_target": 0.9975941777229309,
+   "l2_online_target": 0.7757381796836853,
+   "l2_between_different_obs_target": 15.982087135314941,
+   "cos_between_different_obs_target": -0.0001336611167062074,
+   "latent_norm_target": 11.311848640441895
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 8.175762176513672,
+   "mean_l2_sample_to_target": 8.422088623046875,
+   "l2_sample_mean_to_target": 6.4551849365234375,
+   "l2_between_different_obs": 15.962167739868164,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_E_s1": {
+  "encoder_gap": {
+   "cos_online_target": 0.9972097277641296,
+   "l2_online_target": 0.8352102637290955,
+   "l2_between_different_obs_target": 15.98294448852539,
+   "cos_between_different_obs_target": -0.00024744958500377834,
+   "latent_norm_target": 11.31190299987793
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 8.215691566467285,
+   "mean_l2_sample_to_target": 8.515192985534668,
+   "l2_sample_mean_to_target": 6.547126293182373,
+   "l2_between_different_obs": 15.958847999572754,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ },
+ "jedi_revisit_E_s2": {
+  "encoder_gap": {
+   "cos_online_target": 0.9974316954612732,
+   "l2_online_target": 0.8007738590240479,
+   "l2_between_different_obs_target": 15.98161506652832,
+   "cos_between_different_obs_target": -7.493614975828677e-05,
+   "latent_norm_target": 11.311890602111816
+  },
+  "jedi_spread": {
+   "mean_pairwise_l2_between_samples": 8.27492904663086,
+   "mean_l2_sample_to_target": 8.56364917755127,
+   "l2_sample_mean_to_target": 6.581725597381592,
+   "l2_between_different_obs": 15.955205917358398,
+   "n_predictions": 1000,
+   "samples": 8,
+   "mode": "teacher_forced one-step"
+  }
+ }
+}

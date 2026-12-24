@@ -1,0 +1,14 @@
+{
+ "dec_revisit_A_s0": {
+  "cos_zhat_z": 0.4757748544216156,
+  "l2_zhat_z": 17.685436248779297,
+  "l2_z_consecutive_frames": 14.166415214538574,
+  "l2_z_different_frames": 18.716066360473633,
+  "cos_z_different_frames": 0.10890673846006393,
+  "norm_z": 14.06739616394043,
+  "norm_zhat": 19.318710327148438,
+  "decoder_cell_acc_on_zhat": 0.9238877296447754,
+  "decoder_cell_acc_on_real_z": 0.5837346911430359,
+  "n_predictions": 2000
+ }
+}

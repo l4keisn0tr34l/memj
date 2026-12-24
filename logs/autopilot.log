@@ -1,0 +1,26 @@
+[18:59:19] waiting for stage4_full.sh (pid 709)
+[15:25:15] stage4_full.sh exited
+[15:25:15] pass 1
+0 jobs pending
+all finished; failed: []
+[15:25:15] runqueue original exit 0
+0 jobs pending
+all finished; failed: []
+[15:25:15] runqueue extension exit 0
+[15:25:15] pass 2
+0 jobs pending
+all finished; failed: []
+[15:25:15] runqueue original exit 0
+0 jobs pending
+all finished; failed: []
+[15:25:15] runqueue extension exit 0
+[15:25:15] runs with result.json: 66 (expected 66)
+[15:25:15] stage 5
+revisit  majority  FR mem 0.226 nov 0.238 inw 0.221 | TF mem 0.226 nov 0.238 inw 0.221
+revisit  copy_last FR mem 0.214 nov 0.206 inw 0.215 | TF mem 0.403 nov 0.441 inw 0.453
+control  majority  FR mem 0.227 nov 0.240 inw 0.222 | TF mem 0.227 nov 0.240 inw 0.222
+control  copy_last FR mem 0.178 nov 0.172 inw 0.172 | TF mem 0.350 nov 0.383 inw 0.391
+wrote results/summary.md, results/summary.json and figures in figures/
+
+Flagged runs (63): dec_control_A_s0, dec_control_A_s1, dec_control_A_s2, dec_control_B_s0, dec_control_B_s1, dec_control_B_s2, dec_control_C_s0, dec_control_C_s1, dec_control_C_s2, dec_control_D_s0, dec_control_D_s1, dec_control_D_s2, dec_control_E_s0, dec_control_E_s1, dec_control_E_s2, dec_control_F_s0, dec_control_F_s1, dec_control_F_s2, dec_control_G_s0, dec_control_G_s1, dec_control_G_s2, dec_revisit_A_s0, dec_revisit_A_s1, dec_revisit_A_s2, dec_revisit_B_s0, dec_revisit_B_s1, dec_revisit_B_s2, dec_revisit_C_s0, dec_revisit_C_s1, dec_revisit_C_s2, dec_revisit_D_s0, dec_revisit_D_s1, dec_revisit_D_s2, dec_revisit_E_s0, dec_revisit_E_s1, dec_revisit_E_s2, dec_revisit_F_s0, dec_revisit_F_s1, dec_revisit_F_s2, dec_revisit_G_s0, dec_revisit_G_s1, dec_revisit_G_s2, jedi_revisit_A_s0, jedi_revisit_A_s1, jedi_revisit_A_s2, jedi_revisit_B_s0, jedi_revisit_B_s1, jedi_revisit_B_s2, jedi_revisit_D_s0, jedi_revisit_D_s1, jedi_revisit_D_s2, jedi_revisit_E_s0, jedi_revisit_E_s1, jedi_revisit_E_s2, jepa_revisit_A_s1, jepa_revisit_B_s0, jepa_revisit_B_s1, jepa_revisit_B_s2, jepa_revisit_D_s0, jepa_revisit_D_s1, jepa_revisit_D_s2, jepa_revisit_E_s0, jepa_revisit_E_s1
+[15:25:36] AUTOPILOT_DONE stage5_exit=0

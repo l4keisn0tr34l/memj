@@ -1,0 +1,11 @@
+(agent's own tile excluded from both sets; floor cutoff on)
+min_rays=1: recall 0.996 precision 0.856
+default (min_rays=3):
+frames with tiles in the depth render 244  camera fovy 80.0
+tiles seen in depth render that the ray-caster also marks (recall): 0.987
+ray-cast tiles that appear in the depth render (precision):      0.904
+  tile-centre distance 0-1.5: precision 0.906  recall 1.000  (n ray-cast 352)
+  tile-centre distance 1.5-3: precision 0.872  recall 0.982  (n ray-cast 125)
+  tile-centre distance 3-5: precision 0.918  recall 0.940  (n ray-cast 85)
+  tile-centre distance 5-13: precision 1.000  recall 1.000  (n ray-cast 24)
+frames where the own tile appears in the depth render: 28

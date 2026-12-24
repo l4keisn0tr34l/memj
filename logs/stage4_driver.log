@@ -1,0 +1,88 @@
+18 jobs pending
+[16:53:59] start dec_control_D_s1
+[16:53:59] start dec_control_E_s1
+[16:53:59] start dec_control_F_s1
+[17:39:43] done dec_control_D_s1 (45.7 min)
+[17:39:43] start dec_control_G_s1
+[18:04:18] done dec_control_E_s1 (70.3 min)
+[18:04:18] start dec_revisit_A_s2
+[18:20:37] done dec_control_F_s1 (86.6 min)
+[18:20:37] start dec_revisit_B_s2
+[19:13:39] done dec_control_G_s1 (93.9 min)
+[19:13:39] start dec_revisit_C_s2
+[19:21:10] done dec_revisit_A_s2 (76.9 min)
+[19:21:10] start dec_revisit_D_s2
+[20:04:21] done dec_revisit_B_s2 (103.7 min)
+[20:04:21] start dec_revisit_E_s2
+[20:22:02] done dec_revisit_C_s2 (68.4 min)
+[20:22:02] start dec_revisit_F_s2
+[20:55:58] done dec_revisit_D_s2 (94.8 min)
+[20:55:58] start dec_revisit_G_s2
+[21:35:28] done dec_revisit_E_s2 (91.1 min)
+[21:35:28] start dec_control_A_s2
+[21:55:16] done dec_revisit_F_s2 (93.2 min)
+[21:55:16] start dec_control_B_s2
+[22:35:31] done dec_revisit_G_s2 (99.5 min)
+[22:35:31] start dec_control_C_s2
+[22:52:30] done dec_control_A_s2 (77.0 min)
+[22:52:30] start dec_control_D_s2
+[23:39:05] done dec_control_B_s2 (103.8 min)
+[23:39:05] start dec_control_E_s2
+[23:43:58] done dec_control_C_s2 (68.4 min)
+[23:43:58] start dec_control_F_s2
+[00:27:33] done dec_control_D_s2 (95.0 min)
+[00:27:33] start dec_control_G_s2
+[01:09:52] done dec_control_E_s2 (90.8 min)
+[01:17:06] done dec_control_F_s2 (93.1 min)
+[01:29:15] done dec_control_G_s2 (61.7 min)
+all finished; failed: []
+24 jobs pending
+[01:29:15] start jepa_revisit_A_s0
+[01:29:15] start jepa_revisit_B_s0
+[01:29:15] start jepa_revisit_D_s0
+[02:57:19] done jepa_revisit_A_s0 (88.1 min)
+[02:57:19] start jepa_revisit_E_s0
+[03:07:49] done jepa_revisit_D_s0 (98.6 min)
+[03:07:49] start jedi_revisit_A_s0
+[03:23:19] done jepa_revisit_B_s0 (114.1 min)
+[03:23:19] start jedi_revisit_B_s0
+[04:32:19] done jepa_revisit_E_s0 (95.0 min)
+[04:32:19] start jedi_revisit_D_s0
+[04:52:49] done jedi_revisit_A_s0 (105.0 min)
+[04:52:49] start jedi_revisit_E_s0
+[05:30:54] done jedi_revisit_B_s0 (127.6 min)
+[05:30:54] start jepa_revisit_A_s1
+[06:25:28] done jedi_revisit_D_s0 (113.1 min)
+[06:25:28] start jepa_revisit_B_s1
+[06:47:27] done jedi_revisit_E_s0 (114.6 min)
+[06:47:27] start jepa_revisit_D_s1
+[06:53:26] done jepa_revisit_A_s1 (82.5 min)
+[06:53:26] start jepa_revisit_E_s1
+[08:16:08] done jepa_revisit_B_s1 (110.7 min)
+[08:16:08] start jedi_revisit_A_s1
+[08:22:08] done jepa_revisit_D_s1 (94.7 min)
+[08:22:08] start jedi_revisit_B_s1
+[08:28:29] done jepa_revisit_E_s1 (95.0 min)
+[08:28:29] start jedi_revisit_D_s1
+[09:53:52] done jedi_revisit_A_s1 (97.7 min)
+[09:53:52] start jedi_revisit_E_s1
+[10:15:13] done jedi_revisit_D_s1 (106.7 min)
+[10:15:13] start jepa_revisit_A_s2
+[10:23:14] done jedi_revisit_B_s1 (121.1 min)
+[10:23:14] start jepa_revisit_B_s2
+[11:34:59] done jepa_revisit_A_s2 (79.8 min)
+[11:34:59] start jepa_revisit_D_s2
+[11:45:24] done jedi_revisit_E_s1 (111.5 min)
+[11:45:24] start jepa_revisit_E_s2
+[12:09:24] done jepa_revisit_B_s2 (106.2 min)
+[12:09:24] start jedi_revisit_A_s2
+[13:05:50] done jepa_revisit_D_s2 (90.9 min)
+[13:05:50] start jedi_revisit_B_s2
+[13:16:32] done jepa_revisit_E_s2 (91.1 min)
+[13:16:32] start jedi_revisit_D_s2
+[13:49:16] done jedi_revisit_A_s2 (99.9 min)
+[13:49:16] start jedi_revisit_E_s2
+[15:03:22] done jedi_revisit_D_s2 (106.8 min)
+[15:05:35] done jedi_revisit_B_s2 (119.7 min)
+[15:25:01] done jedi_revisit_E_s2 (95.7 min)
+all finished; failed: []

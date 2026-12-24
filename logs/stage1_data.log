@@ -1,0 +1,212 @@
+revisit/train: 4000 episodes in 203s
+revisit/val: 200 episodes in 8s
+revisit/test: 500 episodes in 21s
+control/train: 4000 episodes in 206s
+control/val: 200 episodes in 13s
+control/test: 500 episodes in 24s
+{
+ "revisit/train": {
+  "episodes": 4000,
+  "test_segment_cells": 16365943,
+  "counts": {
+   "in_window": 14628287,
+   "memory": 1619392,
+   "novel": 118264
+  },
+  "shares": {
+   "in_window": 0.8938248776743265,
+   "memory": 0.09894889649805086,
+   "novel": 0.007226225827622643
+  },
+  "counts_incl_outside_map": {
+   "in_window": 17058803,
+   "memory": 2125339,
+   "novel": 415858
+  },
+  "shares_incl_outside_map": {
+   "in_window": 0.8703470918367346,
+   "memory": 0.10843566326530613,
+   "novel": 0.021217244897959182
+  },
+  "memory_with_prefix_sighting": 1577325,
+  "memory_only_test_segment_sighting": 42067,
+  "frac_test_steps_with_memory_cells": 0.612955,
+  "frac_test_steps_oracle_nonempty": 0.612955,
+  "action_counts": [
+   790269,
+   187074,
+   187279,
+   31378
+  ]
+ },
+ "revisit/val": {
+  "episodes": 200,
+  "test_segment_cells": 813887,
+  "counts": {
+   "in_window": 727977,
+   "memory": 80364,
+   "novel": 5546
+  },
+  "shares": {
+   "in_window": 0.8944448062200281,
+   "memory": 0.09874098001319594,
+   "novel": 0.006814213766775977
+  },
+  "counts_incl_outside_map": {
+   "in_window": 853542,
+   "memory": 106396,
+   "novel": 20062
+  },
+  "shares_incl_outside_map": {
+   "in_window": 0.870961224489796,
+   "memory": 0.10856734693877551,
+   "novel": 0.02047142857142857
+  },
+  "memory_with_prefix_sighting": 78801,
+  "memory_only_test_segment_sighting": 1563,
+  "frac_test_steps_with_memory_cells": 0.6088,
+  "frac_test_steps_oracle_nonempty": 0.6088,
+  "action_counts": [
+   39507,
+   9486,
+   9221,
+   1586
+  ]
+ },
+ "revisit/test": {
+  "episodes": 500,
+  "test_segment_cells": 2048541,
+  "counts": {
+   "in_window": 1832397,
+   "memory": 200823,
+   "novel": 15321
+  },
+  "shares": {
+   "in_window": 0.8944888093526076,
+   "memory": 0.09803220926503302,
+   "novel": 0.007478981382359445
+  },
+  "counts_incl_outside_map": {
+   "in_window": 2133645,
+   "memory": 263967,
+   "novel": 52388
+  },
+  "shares_incl_outside_map": {
+   "in_window": 0.8708755102040816,
+   "memory": 0.10774163265306122,
+   "novel": 0.021382857142857144
+  },
+  "memory_with_prefix_sighting": 195631,
+  "memory_only_test_segment_sighting": 5192,
+  "frac_test_steps_with_memory_cells": 0.61062,
+  "frac_test_steps_oracle_nonempty": 0.61062,
+  "action_counts": [
+   98781,
+   23497,
+   23383,
+   3839
+  ]
+ },
+ "control/train": {
+  "episodes": 4000,
+  "test_segment_cells": 16387556,
+  "counts": {
+   "in_window": 14645623,
+   "memory": 1629926,
+   "novel": 112007
+  },
+  "shares": {
+   "in_window": 0.8937039177776113,
+   "memory": 0.09946120092587327,
+   "novel": 0.006834881296515478
+  },
+  "counts_incl_outside_map": {
+   "in_window": 17058162,
+   "memory": 2132466,
+   "novel": 409372
+  },
+  "shares_incl_outside_map": {
+   "in_window": 0.8703143877551021,
+   "memory": 0.10879928571428571,
+   "novel": 0.020886326530612245
+  },
+  "memory_with_prefix_sighting": 1591402,
+  "memory_only_test_segment_sighting": 38524,
+  "frac_test_steps_with_memory_cells": 0.6162025,
+  "frac_test_steps_oracle_nonempty": 0.6162025,
+  "action_counts": [
+   788804,
+   187543,
+   188131,
+   31522
+  ]
+ },
+ "control/val": {
+  "episodes": 200,
+  "test_segment_cells": 818733,
+  "counts": {
+   "in_window": 732285,
+   "memory": 81069,
+   "novel": 5379
+  },
+  "shares": {
+   "in_window": 0.89441246413666,
+   "memory": 0.09901762845762904,
+   "novel": 0.006569907405711019
+  },
+  "counts_incl_outside_map": {
+   "in_window": 853789,
+   "memory": 105775,
+   "novel": 20436
+  },
+  "shares_incl_outside_map": {
+   "in_window": 0.8712132653061224,
+   "memory": 0.10793367346938776,
+   "novel": 0.020853061224489797
+  },
+  "memory_with_prefix_sighting": 79469,
+  "memory_only_test_segment_sighting": 1600,
+  "frac_test_steps_with_memory_cells": 0.6205,
+  "frac_test_steps_oracle_nonempty": 0.6205,
+  "action_counts": [
+   39357,
+   9440,
+   9472,
+   1531
+  ]
+ },
+ "control/test": {
+  "episodes": 500,
+  "test_segment_cells": 2044268,
+  "counts": {
+   "in_window": 1827988,
+   "memory": 202093,
+   "novel": 14187
+  },
+  "shares": {
+   "in_window": 0.8942017387152761,
+   "memory": 0.09885836886357366,
+   "novel": 0.00693989242115026
+  },
+  "counts_incl_outside_map": {
+   "in_window": 2133514,
+   "memory": 263324,
+   "novel": 53162
+  },
+  "shares_incl_outside_map": {
+   "in_window": 0.8708220408163265,
+   "memory": 0.10747918367346938,
+   "novel": 0.02169877551020408
+  },
+  "memory_with_prefix_sighting": 196968,
+  "memory_only_test_segment_sighting": 5125,
+  "frac_test_steps_with_memory_cells": 0.6141,
+  "frac_test_steps_oracle_nonempty": 0.6141,
+  "action_counts": [
+   98869,
+   23334,
+   23375,
+   3922
+  ]
+ }
+}

@@ -1,0 +1,12 @@
+# environments
+.venv/
+.venv_mm/
+__pycache__/
+.pytest_cache/
+# datasets (regenerable: python -m pilot.data / pilot_mm.data; Memory Maze from the official Google Drive)
+data/
+data_long/
+data_mm/
+# model checkpoints (large)
+*.pt
+*.tmp

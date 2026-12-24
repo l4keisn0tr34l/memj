@@ -1,0 +1,218 @@
+[
+ {
+  "run": "dec_control_A_s0",
+  "last_step": 15000,
+  "val_total": 0.7172694094479084,
+  "drop_last_3k": 0.02460184424000081,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_control_A_s1",
+  "last_step": 15000,
+  "val_total": 0.7103216014802456,
+  "drop_last_3k": 0.026511020412464368,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_control_B_s0",
+  "last_step": 15000,
+  "val_total": 0.7385181821882725,
+  "drop_last_3k": 0.022324676689401576,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_control_B_s1",
+  "last_step": 15000,
+  "val_total": 0.7420337311923504,
+  "drop_last_3k": 0.02685941636421505,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_control_C_s0",
+  "last_step": 15000,
+  "val_total": 0.7292343191802502,
+  "drop_last_3k": 0.025751437367694464,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_control_C_s1",
+  "last_step": 15000,
+  "val_total": 0.7465878091752529,
+  "drop_last_3k": 0.02708388648615477,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_control_D_s0",
+  "last_step": 15000,
+  "val_total": 0.7430850267410278,
+  "drop_last_3k": 0.025316781844998585,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_control_D_s1",
+  "last_step": 9000,
+  "val_total": 0.8158636912703514,
+  "drop_last_3k": 0.1389551368469157,
+  "flag": true,
+  "done": false
+ },
+ {
+  "run": "dec_control_E_s0",
+  "last_step": 15000,
+  "val_total": 0.7413515262305737,
+  "drop_last_3k": 0.024620805445015104,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_control_E_s1",
+  "last_step": 4000,
+  "val_total": 1.201579861342907,
+  "drop_last_3k": 0.5300247013024135,
+  "flag": true,
+  "done": false
+ },
+ {
+  "run": "dec_control_F_s0",
+  "last_step": 15000,
+  "val_total": 0.7437043413519859,
+  "drop_last_3k": 0.029858086493535288,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_control_F_s1",
+  "last_step": 2000,
+  "val_total": 1.8390068709850311,
+  "drop_last_3k": null,
+  "flag": false,
+  "done": false
+ },
+ {
+  "run": "dec_control_G_s0",
+  "last_step": 15000,
+  "val_total": 0.6950184144079685,
+  "drop_last_3k": 0.03976118015635157,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_A_s0",
+  "last_step": 15000,
+  "val_total": 0.6210480779409409,
+  "drop_last_3k": 0.03741842603116779,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_A_s1",
+  "last_step": 15000,
+  "val_total": 0.6033781915903091,
+  "drop_last_3k": 0.03308757956308932,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_B_s0",
+  "last_step": 15000,
+  "val_total": 0.5303141809999943,
+  "drop_last_3k": 0.04300797778562391,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_B_s1",
+  "last_step": 15000,
+  "val_total": 0.5257645137608051,
+  "drop_last_3k": 0.04297119494847913,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_C_s0",
+  "last_step": 15000,
+  "val_total": 0.5633121803402901,
+  "drop_last_3k": 0.04451999700035327,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_C_s1",
+  "last_step": 15000,
+  "val_total": 0.534637562930584,
+  "drop_last_3k": 0.04117454257514001,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_D_s0",
+  "last_step": 15000,
+  "val_total": 0.5376907996833324,
+  "drop_last_3k": 0.04633021217488601,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_D_s1",
+  "last_step": 15000,
+  "val_total": 0.5260840654373169,
+  "drop_last_3k": 0.046538763925360487,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_E_s0",
+  "last_step": 15000,
+  "val_total": 0.6237961053848267,
+  "drop_last_3k": 0.0372124044288128,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_E_s1",
+  "last_step": 15000,
+  "val_total": 0.6252738311886787,
+  "drop_last_3k": 0.03728078859551213,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_F_s0",
+  "last_step": 15000,
+  "val_total": 0.5886801667511463,
+  "drop_last_3k": 0.035661101016871186,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_F_s1",
+  "last_step": 15000,
+  "val_total": 0.5933780781924725,
+  "drop_last_3k": 0.03888916256228973,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_G_s0",
+  "last_step": 15000,
+  "val_total": 0.6182977557182312,
+  "drop_last_3k": 0.050887200064161295,
+  "flag": true,
+  "done": true
+ },
+ {
+  "run": "dec_revisit_G_s1",
+  "last_step": 15000,
+  "val_total": 0.623880460858345,
+  "drop_last_3k": 0.04897291327319644,
+  "flag": true,
+  "done": true
+ }
+]

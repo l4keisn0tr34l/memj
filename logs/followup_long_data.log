@@ -1,0 +1,107 @@
+revisit/train: 4000 episodes in 4207s
+revisit/val: 200 episodes in 205s
+revisit/test: 500 episodes in 532s
+{
+ "revisit/train": {
+  "episodes": 4000,
+  "test_segment_cells": 18832904,
+  "counts": {
+   "in_window": 16361428,
+   "memory": 2031676,
+   "novel": 439800
+  },
+  "shares": {
+   "in_window": 0.8687681942200736,
+   "memory": 0.10787906103063022,
+   "novel": 0.02335274474929623
+  },
+  "counts_incl_outside_map": {
+   "in_window": 16921821,
+   "memory": 2148916,
+   "novel": 529263
+  },
+  "shares_incl_outside_map": {
+   "in_window": 0.8633582142857142,
+   "memory": 0.10963857142857143,
+   "novel": 0.027003214285714287
+  },
+  "memory_with_prefix_sighting": 1967575,
+  "memory_only_test_segment_sighting": 64101,
+  "frac_test_steps_with_memory_cells": 0.7254425,
+  "frac_test_steps_oracle_nonempty": 0.7254425,
+  "action_counts": [
+   3019382,
+   630800,
+   630345,
+   115473
+  ]
+ },
+ "revisit/val": {
+  "episodes": 200,
+  "test_segment_cells": 939799,
+  "counts": {
+   "in_window": 816608,
+   "memory": 102065,
+   "novel": 21126
+  },
+  "shares": {
+   "in_window": 0.8689177153838215,
+   "memory": 0.10860300979251947,
+   "novel": 0.022479274823659103
+  },
+  "counts_incl_outside_map": {
+   "in_window": 846061,
+   "memory": 108239,
+   "novel": 25700
+  },
+  "shares_incl_outside_map": {
+   "in_window": 0.8633275510204081,
+   "memory": 0.11044795918367346,
+   "novel": 0.026224489795918366
+  },
+  "memory_with_prefix_sighting": 98613,
+  "memory_only_test_segment_sighting": 3452,
+  "frac_test_steps_with_memory_cells": 0.7303,
+  "frac_test_steps_oracle_nonempty": 0.7303,
+  "action_counts": [
+   151103,
+   31296,
+   31548,
+   5853
+  ]
+ },
+ "revisit/test": {
+  "episodes": 500,
+  "test_segment_cells": 2356001,
+  "counts": {
+   "in_window": 2046890,
+   "memory": 255583,
+   "novel": 53528
+  },
+  "shares": {
+   "in_window": 0.8687984427850413,
+   "memory": 0.10848170268179003,
+   "novel": 0.022719854533168705
+  },
+  "counts_incl_outside_map": {
+   "in_window": 2115377,
+   "memory": 270317,
+   "novel": 64306
+  },
+  "shares_incl_outside_map": {
+   "in_window": 0.8634191836734694,
+   "memory": 0.1103334693877551,
+   "novel": 0.02624734693877551
+  },
+  "memory_with_prefix_sighting": 248075,
+  "memory_only_test_segment_sighting": 7508,
+  "frac_test_steps_with_memory_cells": 0.7298,
+  "frac_test_steps_oracle_nonempty": 0.7298,
+  "action_counts": [
+   377618,
+   79030,
+   78480,
+   14372
+  ]
+ }
+}
