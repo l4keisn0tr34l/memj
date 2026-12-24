@@ -499,7 +499,9 @@ restricted to real memories, raw latent similarity is no better than random choi
 - Grid latent-matching rerun: A, B, D and B without pose, 3 seeds each; after Memory Maze.
 
 ### Approved by the user (2026-12-24, fifth round): latent-matching weight sweep
-- 4 runs of A seed 0, lambda in {0, 0.01, 0.1, 1} (lambda = 0: z-hat appended, no latent loss); gap check at 5k
+- 4 runs of A seed 0, lambda in {0, 0.01, 0.1, 1}; all four share LayerNorm without learnable scale/shift on z and
+  z-hat, so only lambda differs. lambda = 0 is labelled "LayerNorm, no latent loss" (not the grid design, which had
+  no LayerNorm). Gap check at 5k
   for all four.
 - Collapse checks relative to lambda = 0 at the same step: reject if the mean per-dimension std of z across frames,
   or the effective rank of z over a batch (exp of the entropy of normalised singular values), is below half of

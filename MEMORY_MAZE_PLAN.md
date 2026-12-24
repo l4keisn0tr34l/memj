@@ -147,3 +147,10 @@ Round 5 (2026-12-24): sweep rules, revised
    against E restricted to real items only (E-real, as F-real).
 My choice (to confirm): all four sweep runs use the same LayerNorm (no affine) on z and the head output, so only
 lambda differs; lambda = 0 is therefore "no latent loss", not the grid's exact architecture (which had no LayerNorm).
+
+Round 6 (2026-12-24)
+1. Sweep: all four runs share LayerNorm (no learnable scale/shift) on z and z-hat; only lambda differs. In the report,
+   lambda = 0 is labelled "LayerNorm, no latent loss", not the grid design.
+2. If any B-content run crashes or slows sharply while E-real runs: tell the user; resume, don't restart.
+   (Checked: E-real finished for all 6 E runs; B-content seeds 1 unaffected, 0.27-0.34 s/step.)
+3. Proposal (not started): grid diagnostic "B-nopose-supervised" (GRID_BC_SUPERVISED_PROPOSAL.md).
