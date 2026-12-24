@@ -1,0 +1,18 @@
+{
+ "dec_revisit_Bc_s0": {
+  "entropy_all_candidates_normalised": 0.8439900875091553,
+  "entropy_selected_k_normalised": 0.9951238632202148,
+  "score_std_across_candidates": 2.751861095428467,
+  "mean_top1_prob": 0.027242735028266907,
+  "mean_n_candidates": 231.5,
+  "uniform_top1_prob": 0.004388582892715931
+ },
+ "dec_revisit_B_s0": {
+  "entropy_all_candidates_normalised": 0.26371994614601135,
+  "entropy_selected_k_normalised": 0.616606593132019,
+  "score_std_across_candidates": 40.71907043457031,
+  "mean_top1_prob": 0.49343550205230713,
+  "mean_n_candidates": 231.5,
+  "uniform_top1_prob": 0.004388582892715931
+ }
+}

@@ -44,6 +44,30 @@ for setting in ("revisit", "control"):
             g = lambda k: ms([r[mode]['retrieval']['1-100'][k] if r and 'retrieval' in r[mode] else None for r in R[v]])
             print(f"| {NAMES[v]} | {g('precision_vs_oracle')} | {g('useful_rate')} | {g('frac_real')} |")
         print()
+    # E restricted to real items only (E-real, evaluation only, like F-real)
+    ER = [json.load(open(p)) if os.path.exists(p := f"runs/dec_{setting}_E_s{s}/result_ereal.json") else None for s in range(3)]
+    if any(ER):
+        print("**E restricted to real (prefix) items only (E-real), free-running 1-100**\n")
+        print("| variant | memory | novel | in_window | share real |\n|---|---|---|---|---|")
+        for nm, rs, fn in (("E random", R["E"], None), ("E-real", ER, None), ("B without pose", R["Bc"], None)):
+            print(f"| {nm} | " + " | ".join(ms([r['free_running']['bins']['1-100'][c] if r else None for r in rs]) for c in CATS)
+                  + " | " + ms([r['free_running']['retrieval']['1-100']['frac_real'] if r else None for r in rs]) + " |")
+        print()
+        d = [100 * (a['free_running']['bins']['1-100']['memory'] - b['free_running']['bins']['1-100']['memory'])
+             for a, b in zip(R["Bc"], ER) if a and b]
+        if d:
+            print("- free-running: B without pose − E-real, memory 1-100: " + ", ".join(f"{x:+.1f}" for x in d) + f" (mean {np.mean(d):+.1f})\n")
+    if setting == "revisit" and os.path.exists("results/diag_scores.json"):
+        sc = json.load(open("results/diag_scores.json"))
+        print("**retrieval score peakedness (teacher-forced, test segment; 1.0 = uniform)**\n")
+        print("| variant | entropy over all candidates (norm.) | entropy over selected k (norm.) | score std | mean top-1 prob (uniform = 0.0044) |\n|---|---|---|---|---|")
+        for v in ("Bc", "B"):
+            rs = [sc.get(f"dec_revisit_{v}_s{s}") for s in range(3)]
+            rs = [r for r in rs if r]
+            if rs:
+                g = lambda k, f="{:.3f}": " / ".join(f.format(r[k]) for r in rs)
+                print(f"| {NAMES[v]} ({len(rs)} seeds) | {g('entropy_all_candidates_normalised')} | {g('entropy_selected_k_normalised')} | {g('score_std_across_candidates', '{:.1f}')} | {g('mean_top1_prob')} |")
+        print()
     print("**paired differences per seed, memory cells 1-100 (pp)**\n")
     for mode in ("free_running", "teacher_forced"):
         for other in ("E", "A", "B"):

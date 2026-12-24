@@ -498,6 +498,17 @@ restricted to real memories, raw latent similarity is no better than random choi
   variance collapses or its validation image loss is clearly worse than the lowest-lambda run.
 - Grid latent-matching rerun: A, B, D and B without pose, 3 seeds each; after Memory Maze.
 
+### Approved by the user (2026-12-24, fifth round): latent-matching weight sweep
+- 4 runs of A seed 0, lambda in {0, 0.01, 0.1, 1} (lambda = 0: z-hat appended, no latent loss); gap check at 5k
+  for all four.
+- Collapse checks relative to lambda = 0 at the same step: reject if the mean per-dimension std of z across frames,
+  or the effective rank of z over a batch (exp of the entropy of normalised singular values), is below half of
+  lambda = 0's. Image sanity filter: reject if validation image MSE at 10k is > 5% above lambda = 0's.
+- Selection by judge free-run accuracy on the 500 validation trajectories; if the top two are within 1 pp, the
+  smaller lambda.
+- **lambda is tuned on variant A only and then applied unchanged to all variants.** It is the one hyperparameter
+  of the Memory Maze study chosen on a variant; it was chosen on the no-memory variant, not on B or D.
+
 ## 4.3 Choices I made (all ten approved by the user, 2026-12-24)
 1. Image loss: MSE on pixels scaled to [0, 1], mean over pixels and channels.
 2. Judge architecture: the same CNN layout as the world-model encoder (4 conv 4x4 stride 2,

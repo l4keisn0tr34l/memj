@@ -132,3 +132,18 @@ Round 4 (2026-12-24)
    The judge excludes the 500 validation trajectories.
 4. Grid rerun proposal: A, B, D + B without pose, 3 seeds each, latent-matching loss. After Memory Maze unless moved
    to another GPU.
+
+Round 5 (2026-12-24): sweep rules, revised
+1. Sweep = 4 runs of A seed 0, lambda in {0, 0.01, 0.1, 1}; lambda = 0 = z-hat appended, no latent loss.
+   Gap check at 5k for all four.
+2. Collapse checks relative to lambda = 0 at the same step: reject if the mean per-dimension std of z across frames
+   is below half of lambda = 0's, or if the effective rank of z over a batch (exp of the entropy of normalised
+   singular values) is below half of lambda = 0's. Both logged throughout.
+3. Image sanity filter: reject if validation image MSE at 10k is > 5% above lambda = 0's. Selection is by judge
+   accuracy (free-run, validation).
+4. Tie-break: if the top two lambdas are within 1 pp of judge free-run accuracy, choose the smaller.
+5. REPORT notes that lambda is tuned on A only and applied to all variants.
+6. B-content report adds: entropy of B-without-pose's retrieval scores; whether its free-run gain over A disappears
+   against E restricted to real items only (E-real, as F-real).
+My choice (to confirm): all four sweep runs use the same LayerNorm (no affine) on z and the head output, so only
+lambda differs; lambda = 0 is therefore "no latent loss", not the grid's exact architecture (which had no LayerNorm).
