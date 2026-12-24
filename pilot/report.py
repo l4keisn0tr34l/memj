@@ -15,7 +15,7 @@ import numpy as np
 CATS_MAIN = ["memory", "novel", "in_window"]
 BINS = ["1-1", "2-10", "11-25", "26-50", "51-100", "1-100"]
 EXACT = ["1", "10", "25", "50", "100"]
-VARIANT_NAMES = {"A": "A window", "B": "B learned retr.", "C": "C full history", "D": "D oracle retr.",
+VARIANT_NAMES = {"Bs": "B-nopose-supervised", "A": "A window", "B": "B learned retr.", "C": "C full history", "D": "D oracle retr.",
                  "E": "E random retr.", "F": "F similarity retr.", "G": "G GRU", "Bc": "B-content (no pose in query/keys)"}
 
 

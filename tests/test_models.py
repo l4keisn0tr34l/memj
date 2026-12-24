@@ -11,7 +11,7 @@ DEV = "cuda"
 W, K = 16, 8
 T = 64
 N = 3
-ALL = [(a, v) for a in ("dec", "jepa", "jedi") for v in "ABCDEFG"] + [("dec", "Bc")]   # Bc = B-content follow-up
+ALL = [(a, v) for a in ("dec", "jepa", "jedi") for v in "ABCDEFG"] + [("dec", "Bc"), ("dec", "Bs")]   # Bc = B-content, Bs = B-nopose-supervised
 
 
 def make_data(seed=0, n=N, T=T):
@@ -27,7 +27,8 @@ def make_data(seed=0, n=N, T=T):
             m = min(K, jmax + 1)
             for b in range(n):
                 oi[b, s, :m] = torch.randperm(jmax + 1, generator=g)[:m]
-    return {"obs": obs.to(DEV), "act": act.to(DEV), "pose": pose.to(DEV), "oracle_idx": oi.to(DEV)}
+    cat = torch.randint(0, 3, (n, T, 49), generator=g, dtype=torch.uint8)   # in-window / memory / novel at random
+    return {"obs": obs.to(DEV), "act": act.to(DEV), "pose": pose.to(DEV), "oracle_idx": oi.to(DEV), "cat": cat.to(DEV)}
 
 
 def model_for(arch, variant, seed=0):
@@ -87,7 +88,7 @@ def test_no_future_leakage_teacher_forced(arch, variant):
                 assert torch.equal(i1["sel"], i2["sel"])
 
 
-@pytest.mark.parametrize("arch,variant", [(a, v) for a in ("dec",) for v in ["A", "B", "D", "E", "F", "Bc"]])
+@pytest.mark.parametrize("arch,variant", [(a, v) for a in ("dec",) for v in ["A", "B", "D", "E", "F", "Bc", "Bs"]])
 def test_window_is_strict(arch, variant):
     """Window variants only see steps t-W+1..t through self-attention; older steps only via retrieval."""
     m = model_for(arch, variant)
@@ -112,7 +113,7 @@ def test_window_is_strict(arch, variant):
         assert not torch.allclose(h1, h3, atol=1e-5)
 
 
-@pytest.mark.parametrize("variant", ["B", "D", "E", "F", "Bc"])
+@pytest.mark.parametrize("variant", ["B", "D", "E", "F", "Bc", "Bs"])
 def test_retrieval_candidates_and_early_steps(variant):
     m = model_for("dec", variant)
     d = make_data()
@@ -134,7 +135,7 @@ def test_retrieval_candidates_and_early_steps(variant):
                 assert len(set(v.tolist())) == len(v), "duplicate retrieved step"
 
 
-@pytest.mark.parametrize("arch,variant", [("dec", "B"), ("jepa", "B"), ("jedi", "B"), ("dec", "Bc")])
+@pytest.mark.parametrize("arch,variant", [("dec", "B"), ("jepa", "B"), ("jedi", "B"), ("dec", "Bc"), ("dec", "Bs")])
 def test_learned_scorer_gets_gradient_and_encoder_trains(arch, variant):
     torch.manual_seed(0)
     m = WorldModel(arch, variant, W=W, k=K).to(DEV)
@@ -156,7 +157,7 @@ def test_learned_scorer_gets_gradient_and_encoder_trains(arch, variant):
         assert all(not p.requires_grad for p in m.target_encoder.parameters())
 
 
-@pytest.mark.parametrize("arch,variant", [(a, v) for a in ("dec", "jepa", "jedi") for v in "ABCDEFG"] + [("dec", "Bc")])
+@pytest.mark.parametrize("arch,variant", [(a, v) for a in ("dec", "jepa", "jedi") for v in "ABCDEFG"] + [("dec", "Bc"), ("dec", "Bs")])
 def test_free_running_ignores_test_segment_observations(arch, variant, monkeypatch):
     """Whole free-running evaluation: perturbing observations after the prefix must not change predictions."""
     prefix = 30
@@ -278,3 +279,85 @@ def test_freal_candidates_are_real_only(monkeypatch):
     assert all(fb["retrieval"][k]["frac_real"] == 1.0 for k in checked), "F-real retrieved a generated latent"
     assert any(fa["retrieval"][k]["frac_real"] < 1.0 for k in checked), "sanity: plain F does retrieve generated latents"
     assert m.predictor.real_upto is None
+
+
+# ---------------------------------------------------------------- B-nopose-supervised (Bs) diagnostic
+def test_bs_rank_gradient_reaches_only_scorer():
+    """The ranking loss trains only qnet/knet: no gradient into the encoder, embeddings, memory projection or blocks."""
+    torch.manual_seed(0)
+    m = WorldModel("dec", "Bs", W=W, k=K).to(DEV)
+    m.train()
+    d = make_data(n=2)
+    pr = m.predictor
+    H = m.encoder(d["obs"])
+    t = torch.arange(W + 2, T - 1, device=DEV)[None].expand(2, -1)
+    pr.rank_info = {}
+    pr.features(H, d["act"], d["pose"], t, d["oracle_idx"], torch.Generator(device=DEV).manual_seed(0))
+    sc = pr.rank_info["scores"]
+    pr.rank_info = None
+    sc[torch.isfinite(sc)].pow(2).mean().backward()
+    for name, p_ in m.named_parameters():
+        g = 0.0 if p_.grad is None else p_.grad.abs().sum().item()
+        if ".qnet." in name or ".knet." in name:
+            continue
+        assert g == 0.0, f"ranking loss leaks gradient into {name}"
+    assert sum(p_.grad.abs().sum().item() for p_ in pr.qnet.parameters()) > 0
+    assert sum(p_.grad.abs().sum().item() for p_ in pr.knet.parameters()) > 0
+
+
+def test_bs_evaluation_never_uses_oracle_set():
+    m = model_for("dec", "Bs")
+    d = make_data()
+    oi2 = torch.flip(d["oracle_idx"], [-1]).roll(3, 1)
+    with torch.no_grad():
+        H = m.encoder(d["obs"])
+        t = torch.arange(W + 2, T - 1, device=DEV)[None].expand(N, -1)
+        h1, i1 = feats(m, H, d["act"], d["pose"], d["oracle_idx"], t)
+        h2, i2 = feats(m, H, d["act"], d["pose"], oi2, t)
+    assert torch.equal(i1["sel"], i2["sel"]) and torch.equal(h1, h2)
+
+
+def test_bs_loss_runs_and_is_logged():
+    torch.manual_seed(0)
+    m = WorldModel("dec", "Bs", W=W, k=K).to(DEV)
+    m.train()
+    d = make_data(n=4)
+    R = dict(RECIPE, batch_episodes=4, tf_targets=8, rollout_starts=2)
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        loss, logs = compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0))
+    assert "loss_rank" in logs and np.isfinite(logs["loss_rank"]) and logs["loss_rank"] > 0
+    assert m.predictor.rank_info is None
+
+
+def test_cover_weights_match_brute_force():
+    from pilot.conventions import CAT_MEM
+    from pilot.evaluate import inside_map, world_views
+    from pilot.train import cover_weights
+    d = make_data(n=2)
+    s_t = torch.tensor([[W + 5, T - 1], [W + 20, W + 2]], device=DEV)
+    w = cover_weights(d, s_t, W).cpu()
+    V = world_views(d["pose"]).cpu()
+    ins = inside_map(V)
+    cat = d["cat"].cpu()
+    for b in range(2):
+        for m_ in range(2):
+            s = int(s_t[b, m_])
+            mem = {int(V[b, s, c]) for c in range(49) if cat[b, s, c] == CAT_MEM and ins[b, s, c]}
+            for j in range(T):
+                exp = 0.0 if (j > s - 1 - W or not mem) else len(mem & set(V[b, j].tolist())) / len(mem)
+                assert abs(float(w[b, m_, j]) - exp) < 1e-6, (b, m_, j)
+
+
+@pytest.mark.parametrize("design", [("cur", "mem", True), ("cur", "mem", False), ("win", "mem", True), ("cur", "nbr", True)])
+def test_bs_designs_run_and_ignore_pose_in_selection(design):
+    torch.manual_seed(0)
+    m = WorldModel("dec", "Bs", W=W, k=K).to(DEV)
+    m.predictor.set_content_design(*design)
+    m.to(DEV).eval()
+    d, d2 = make_data(), make_data(seed=11)
+    with torch.no_grad():
+        H = m.encoder(d["obs"])
+        t = torch.arange(W + 2, T - 1, device=DEV)[None].expand(N, -1)
+        _, i1 = feats(m, H, d["act"], d["pose"], d["oracle_idx"], t)
+        _, i2 = feats(m, H, d["act"], d2["pose"], d["oracle_idx"], t)
+    assert torch.equal(i1["sel"], i2["sel"]), "Bs selection depends on pose"

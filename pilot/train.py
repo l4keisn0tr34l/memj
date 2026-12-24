@@ -30,6 +30,8 @@ RECIPE = dict(
     ema_start=0.996, ema_end=1.0, vc_var=1.0, vc_cov=0.04,
     # probe (JEPA / JEDI evaluation readout)
     probe_steps=4000, probe_batch=2048, probe_lr=1e-3,
+    # Bs (B-nopose-supervised diagnostic) only: ranking-loss weight (user-approved 1.0)
+    rank_w=1.0,
 )
 
 
@@ -44,8 +46,8 @@ def check_config(d, path):
 def run_config():
     from .env import N
     from .evaluate import PREFIX
-    from .models import N_AGE
-    return {"map_side": N, "prefix": PREFIX, "episode_len": PREFIX + 100, "n_age_buckets": N_AGE}
+    from .models import BS_DESIGN, N_AGE
+    return {"map_side": N, "prefix": PREFIX, "episode_len": PREFIX + 100, "n_age_buckets": N_AGE, "bs_design": BS_DESIGN}
 
 
 def load_split(path, device, eval_keys=True):
@@ -111,8 +113,19 @@ def compute_loss(model, batch, rng, R, gen):
         feats_all, cache = pred.full_pass(H, A, P)
         h_tf = feats_all[ar, t]
     else:
+        if model.variant == "Bs":
+            pred.rank_info = {}
         h_tf, _ = pred.features(H, A, P, t, OI, gen)
     _, loss_tf = objective(model, h_tf, O[ar, t + 1], None if Ht is None else Ht[ar, t + 1])
+    loss_rank = None
+    if model.variant == "Bs":
+        ri, pred.rank_info = pred.rank_info, None
+        w = cover_weights(batch, t + 1, pred.W)                                # [B,M,T]
+        ok = w.sum(-1) > 0
+        q = w / w.sum(-1, keepdim=True).clamp(min=1e-9)
+        lsm = torch.log_softmax(ri["scores"], -1)
+        lr_ = -(q * lsm.masked_fill(q == 0, 0)).sum(-1)
+        loss_rank = (lr_ * ok).sum() / ok.sum().clamp(min=1)
     # multi-step rollout loss: predictions are fed back into the history
     nR, L = R["rollout_starts"], R["rollout_len"]
     s = torch.from_numpy(rng.integers(0, T - L, size=(B * nR,))).to(dev)
@@ -143,6 +156,9 @@ def compute_loss(model, batch, rng, R, gen):
     loss_ro = torch.stack(losses).mean()
     loss = loss_tf + loss_ro
     logs = {"loss_tf": loss_tf.item(), "loss_ro": loss_ro.item()}
+    if loss_rank is not None:
+        loss = loss + R["rank_w"] * loss_rank
+        logs["loss_rank"] = loss_rank.item()
     if model.arch != "dec":
         reg, var, cov = vc_reg(H.reshape(-1, H.shape[-1]), R["vc_var"], R["vc_cov"])
         loss = loss + reg
@@ -151,7 +167,28 @@ def compute_loss(model, batch, rng, R, gen):
 
 
 def get_batch(data, idx):
-    return {k: data[k][idx] for k in ("obs", "act", "pose", "oracle_idx")}
+    return {k: data[k][idx] for k in ("obs", "act", "pose", "oracle_idx", "cat") if k in data}
+
+
+def cover_weights(batch, s_tgt, W):
+    """Covering-set weights for target steps s_tgt [B,M]: w[b,m,j] = share of the in-map memory-resolvable cells of
+    the target view o_s that are visible at candidate step j (j <= s-1-W), 0 elsewhere. [B,M,T] float."""
+    from .conventions import CAT_MEM
+    from .env import P as PADDED
+    from .evaluate import inside_map, world_views
+    P_, cat = batch["pose"], batch["cat"]
+    B, T = P_.shape[:2]
+    V = world_views(P_)                                                     # [B,T,49]
+    vis = torch.zeros(B, T, PADDED * PADDED, dtype=torch.bool, device=P_.device)
+    vis.scatter_(2, V.long(), True)
+    g = s_tgt[..., None].expand(-1, -1, 49)
+    memmask = (torch.gather(cat, 1, g) == CAT_MEM) & torch.gather(inside_map(V), 1, g)        # [B,M,49]
+    tgt = torch.gather(V, 1, g).long()                                                       # [B,M,49]
+    M = s_tgt.shape[1]
+    shown = torch.gather(vis[:, None].expand(-1, M, -1, -1), 3, tgt[:, :, None, :].expand(-1, -1, T, -1))
+    w = (shown & memmask[:, :, None, :]).sum(-1).float() / memmask.sum(-1).clamp(min=1)[..., None]
+    j = torch.arange(T, device=P_.device)
+    return w * (j[None, None, :] <= (s_tgt - 1 - W)[..., None])
 
 
 def lr_at(step, total, R):
@@ -249,6 +286,9 @@ def main():
 
     train = load_split(os.path.join(args.data, f"{args.setting}_train.npz"), dev, eval_keys=False)
     val = load_split(os.path.join(args.data, f"{args.setting}_val.npz"), dev, eval_keys=False)
+    if args.variant == "Bs":   # the ranking loss needs cell categories of the training targets
+        for split, d_ in ((f"{args.setting}_train.npz", train), (f"{args.setting}_val.npz", val)):
+            d_["cat"] = torch.from_numpy(np.load(os.path.join(args.data, split))["cat"]).to(dev)
     if args.train_episodes:
         train = {k: v[:args.train_episodes] for k, v in train.items()}
     n_train = train["act"].shape[0]

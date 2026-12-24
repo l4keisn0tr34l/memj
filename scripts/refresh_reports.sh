@@ -7,7 +7,7 @@ cp REPORT.md PLAIN_SUMMARY.md reports/
 cp results/summary.md results/convergence.md reports/
 [ -f results/bcontent.md ] && cp results/bcontent.md reports/ || true
 cp -r figures/. reports/figures/
-cp FOLLOWUP_PROPOSAL.md JEPA_JEDI_RERUN_PROPOSAL.md GRID_LATENT_MATCH_PROPOSAL.md GRID_BC_SUPERVISED_PROPOSAL.md MEMORY_MAZE_PLAN.md reports/proposals/
+cp FOLLOWUP_PROPOSAL.md JEPA_JEDI_RERUN_PROPOSAL.md GRID_LATENT_MATCH_PROPOSAL.md GRID_BC_SUPERVISED_PROPOSAL.md GRID_RETRIEVAL_FIXES_PROPOSAL.md MEMORY_MAZE_PLAN.md reports/proposals/
 cat > reports/README.md <<MD
 # Reports (snapshot, refreshed $(TZ=Asia/Kolkata date '+%d %b %Y %H:%M IST'))
 

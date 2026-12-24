@@ -1,0 +1,8 @@
+dec_revisit_Bc_s0: prep 214s, train targets 34036, test targets 30531
+  cur-lin: {"precision_vs_covering_set": 0.529, "precision_vs_D_set": 0.211, "weighted_coverage": 0.724, "entropy_norm": 0.911, "final_train_loss": 4.436} (259s)
+  cur-mlp: {"precision_vs_covering_set": 0.607, "precision_vs_D_set": 0.229, "weighted_coverage": 0.797, "entropy_norm": 0.858, "final_train_loss": 4.166} (387s)
+  win-mlp: {"precision_vs_covering_set": 0.373, "precision_vs_D_set": 0.111, "weighted_coverage": 0.543, "entropy_norm": 0.943, "final_train_loss": 4.593} (510s)
+  h-mlp: {"precision_vs_covering_set": 0.664, "precision_vs_D_set": 0.224, "weighted_coverage": 0.842, "entropy_norm": 0.819, "final_train_loss": 3.948} (638s)
+  cur-mlp-nbr: {"precision_vs_covering_set": 0.595, "precision_vs_D_set": 0.213, "weighted_coverage": 0.816, "entropy_norm": 0.844, "final_train_loss": 4.067} (991s)
+  own scorer (end to end): {"precision_vs_covering_set": 0.157, "precision_vs_D_set": 0.026, "weighted_coverage": 0.333, "entropy_norm": 0.855}
+  random (E): {"precision_vs_covering_set": 0.185, "precision_vs_D_set": 0.036, "weighted_coverage": 0.549, "entropy_norm": 0.993}

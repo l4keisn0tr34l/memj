@@ -22,7 +22,8 @@ from .env import N, N_ACTIONS, N_TYPES, VIEW
 DZ = 128      # latent size
 DM = 192      # predictor width
 HEADS = 4
-N_AGE = int(os.environ.get("PILOT_N_AGE", 16))   # log-scale age buckets; 25 for the long-history setting
+N_AGE = int(os.environ.get("PILOT_N_AGE", 16))
+BS_DESIGN = os.environ.get("PILOT_BS_DESIGN", "cur-mlp")   # Bs scorer design: cur-mlp | cur-lin | win-mlp | cur-mlp-nbr   # log-scale age buckets; 25 for the long-history setting
 
 
 # ------------------------------------------------------------------ encoder / readout
@@ -172,10 +173,35 @@ class WindowPredictor(nn.Module):
             self.age = nn.Embedding(N_AGE, DM)
             self.null = nn.Parameter(torch.zeros(1, DM))
         self.real_upto = None   # evaluation-only (F-real): restrict candidates to steps <= real_upto
+        # content-scorer design (B-nopose-supervised diagnostic only; defaults = the B-content design)
+        self.q_from, self.k_from, self.qk_mlp = "cur", "mem", True
         if retrieval in ("learned", "learned_content"):
             self.qnet = nn.Sequential(nn.Linear(DM, DM), nn.GELU(), nn.Linear(DM, dq))
             self.knet = nn.Sequential(nn.Linear(DM, DM), nn.GELU(), nn.Linear(DM, dq))
         self.dq = dq
+        self.rank_info = None   # Bs training only: scores with detached inputs, for the ranking loss
+
+    def set_content_design(self, q_from="cur", k_from="mem", mlp=True):
+        """Bs only: query from 'cur' (z_t + a_t) or 'win' (mean of the window's pose-free tokens); keys from
+        'mem' (mem_z(z_j)) or 'nbr' (mem_z of j-2..j+2, concatenated); MLP or linear projections."""
+        self.q_from, self.k_from, self.qk_mlp = q_from, k_from, mlp
+        kd = DM * 5 if k_from == "nbr" else DM
+        mk = (lambda i: nn.Sequential(nn.Linear(i, DM), nn.GELU(), nn.Linear(DM, self.dq))) if mlp else (lambda i: nn.Linear(i, self.dq))
+        self.qnet, self.knet = mk(DM), mk(kd)
+
+    def content_qk_inputs(self, H, A, t):
+        """Pose-free query input [N,M,DM] at steps t and key input [N,T,*] for every step."""
+        if self.q_from == "cur":
+            q_in = self.emb.z(_gather_t(H, t)) + self.emb.a(_gather_t(A, t).long())
+        else:
+            tok = self.emb.z(H) + self.emb.a(A.long())                          # pose-free tokens
+            idx = (t[..., None] + torch.arange(-(self.W - 1), 1, device=H.device)).clamp(min=0)
+            q_in = tok[torch.arange(H.shape[0], device=H.device)[:, None, None], idx].mean(2)
+        km = self.mem_z(H)
+        if self.k_from == "nbr":
+            T = H.shape[1]
+            km = torch.cat([km[:, (torch.arange(T, device=H.device) + o).clamp(0, T - 1)] for o in (-2, -1, 0, 1, 2)], -1)
+        return q_in, km
 
     def age_bucket(self, age):
         b = torch.floor(4 * torch.log2(age.float().clamp(min=self.W) / self.W))
@@ -202,9 +228,14 @@ class WindowPredictor(nn.Module):
                 scores = torch.einsum("nmd,ntd->nmt", q, key).float() / math.sqrt(self.dq)
             elif self.retrieval == "learned_content":
                 # B-content: no pose in the query or keys (pose still enters the window and memory tokens)
-                q = self.qnet(self.emb.z(_gather_t(H, t)) + self.emb.a(_gather_t(A, t).long()))
-                key = self.knet(self.mem_z(H))
+                q_in, k_in = self.content_qk_inputs(H, A, t)
+                q, key = self.qnet(q_in), self.knet(k_in)
                 scores = torch.einsum("nmd,ntd->nmt", q, key).float() / math.sqrt(self.dq)
+                if self.rank_info is not None:
+                    # ranking loss (Bs): gradient only into qnet/knet, never into the latents or embeddings
+                    rs = torch.einsum("nmd,ntd->nmt", self.qnet(q_in.detach()), self.knet(k_in.detach())).float()
+                    self.rank_info["scores"] = (rs / math.sqrt(self.dq)).masked_fill(~cand, float("-inf"))
+                    self.rank_info["cand"] = cand
             elif self.retrieval == "cosine":
                 hn = F.normalize(H.float(), dim=-1)
                 scores = torch.einsum("nmd,ntd->nmt", _gather_t(hn, t), hn)
@@ -406,7 +437,8 @@ class Denoiser(nn.Module):
 
 
 # ------------------------------------------------------------------ full model
-VARIANT_RETRIEVAL = {"B": "learned", "D": "oracle", "E": "random", "F": "cosine", "Bc": "learned_content"}
+VARIANT_RETRIEVAL = {"B": "learned", "D": "oracle", "E": "random", "F": "cosine", "Bc": "learned_content",
+                     "Bs": "learned_content"}   # Bs = B-nopose-supervised (diagnostic): Bc + ranking loss
 
 
 def build_predictor(variant, W=16, k=8):
@@ -428,6 +460,9 @@ class WorldModel(nn.Module):
         self.arch, self.variant, self.W, self.k = arch, variant, W, k
         self.encoder = Encoder(out_norm=arch != "dec")
         self.predictor = build_predictor(variant, W, k)
+        if variant == "Bs":
+            q, kf, mlp = BS_DESIGN.split("-")[0], ("nbr" if BS_DESIGN.endswith("nbr") else "mem"), "-lin" not in BS_DESIGN
+            self.predictor.set_content_design(q, kf, mlp)
         if arch in ("dec", "jepa"):
             self.head = nn.Linear(DM, DZ)
         if arch == "dec":

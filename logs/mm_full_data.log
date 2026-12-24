@@ -179,3 +179,52 @@ but Gdown can't. Please check connections and permissions.
 
 but Gdown can't. Please check connections and permissions.
 [18:53:30] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:53:53] download retry 3
+[18:54:13] download of part5 refused (Drive quota?); will retry next pass
+[18:54:13] download part6 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:54:15] download retry 1
+
+but Gdown can't. Please check connections and permissions.
+[18:54:37] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:55:00] download retry 3
+[18:55:20] download of part6 refused (Drive quota?); will retry next pass
+[18:55:20] download part7 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:55:21] download retry 1
+
+but Gdown can't. Please check connections and permissions.
+[18:55:44] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:56:07] download retry 3
+[18:56:27] download of part7 refused (Drive quota?); will retry next pass
+[18:56:27] download part8 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:56:29] download retry 1
+
+but Gdown can't. Please check connections and permissions.
+[18:56:52] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:57:15] download retry 3
+[18:57:35] download of part8 refused (Drive quota?); will retry next pass
+[18:57:35] download part9 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:57:37] download retry 1
+
+but Gdown can't. Please check connections and permissions.
+[18:58:00] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:58:23] download retry 3
+[18:58:43] download of part9 refused (Drive quota?); will retry next pass
+[18:58:43] pass 1: some parts still missing; next try in 1 h
