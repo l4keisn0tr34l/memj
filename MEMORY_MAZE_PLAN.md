@@ -119,3 +119,16 @@ Round 3 (2026-12-24)
 - Selection metric: judge accuracy on ray-cast-visible tiles of predicted frames, free-run horizons 1-100 from
   t0 = 500..900, on 500 validation trajectories (last 500 of the 29k by sorted name, excluded from world-model
   and judge training).
+
+Round 4 (2026-12-24)
+1. B-content report when all 6 runs finish: Bc vs B, A, D, E; FR and TF accuracy by category; precision vs oracle;
+   real-vs-generated share; interpret against E (does Bc beat random?).
+2. HOLD the pose decision and the Memory Maze sweep until then. Intended plan if seeds 1-2 confirm seed 0: Memory
+   Maze main runs WITH agent_pos and agent_dir as input to every variant (as on the grid), plus one extra variant,
+   B without pose in its retrieval query and keys (3 seeds). Added cost to be given.
+3. Sweep approved as designed, with the confirmed pose setting, plus: log z variance across frames (mean
+   per-dimension std over a batch) and the image loss throughout; reject any lambda whose z variance collapses or
+   whose validation image loss is clearly worse than the lowest-lambda run; report both with judge accuracy.
+   The judge excludes the 500 validation trajectories.
+4. Grid rerun proposal: A, B, D + B without pose, 3 seeds each, latent-matching loss. After Memory Maze unless moved
+   to another GPU.

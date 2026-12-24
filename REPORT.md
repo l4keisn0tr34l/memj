@@ -488,6 +488,16 @@ restricted to real memories, raw latent similarity is no better than random choi
   a grid rerun of A, B, D x 3 seeds with option 3 proposed, not started.
 - All ten choices of 4.3 approved; choice 9's subset rule applies only if we fall back from the full 29k.
 
+### Approved by the user (2026-12-24, fourth round)
+- Pose decision and the Memory Maze sweep held until all B-content runs finish. If B-content seeds 1-2 confirm
+  seed 0, the intended plan is: Memory Maze main runs WITH agent_pos and agent_dir as input to every variant, plus
+  one extra variant, B without pose in its retrieval query and keys (3 seeds).
+- Sweep: lambda in {0.01, 0.1, 1} on A seed 0 (full 50k schedule), gap check at 5k, selection at 10k on 500
+  held-out validation trajectories (also excluded from the judge), winner resumes. Also logged throughout: z
+  variance across frames (mean per-dimension std over a batch) and the image loss; a lambda is rejected if z
+  variance collapses or its validation image loss is clearly worse than the lowest-lambda run.
+- Grid latent-matching rerun: A, B, D and B without pose, 3 seeds each; after Memory Maze.
+
 ## 4.3 Choices I made (all ten approved by the user, 2026-12-24)
 1. Image loss: MSE on pixels scaled to [0, 1], mean over pixels and channels.
 2. Judge architecture: the same CNN layout as the world-model encoder (4 conv 4x4 stride 2,
