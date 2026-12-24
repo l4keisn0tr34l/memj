@@ -3,7 +3,7 @@
 set -e
 cd /home/aarnav/attjep
 rm -rf reports && mkdir -p reports/figures reports/proposals
-cp REPORT.md reports/
+cp REPORT.md PLAIN_SUMMARY.md reports/
 cp results/summary.md results/convergence.md reports/
 [ -f results/bcontent.md ] && cp results/bcontent.md reports/ || true
 cp -r figures/. reports/figures/
@@ -11,6 +11,7 @@ cp FOLLOWUP_PROPOSAL.md JEPA_JEDI_RERUN_PROPOSAL.md GRID_LATENT_MATCH_PROPOSAL.m
 cat > reports/README.md <<MD
 # Reports (snapshot, refreshed $(TZ=Asia/Kolkata date '+%d %b %Y %H:%M IST'))
 
+- **PLAIN_SUMMARY.md**: start here. What we did and found, in plain language, without tables.
 - **REPORT.md**: the full write-up.
   - Part 1: grid study (decoder world model, 7 variants x 2 settings x 3 seeds).
   - Part 2: JEPA-style and JEDI-like extension, including 2.6 diagnostics.

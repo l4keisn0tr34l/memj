@@ -1,5 +1,6 @@
-# Reports (snapshot, refreshed 25 Dec 2026 00:11 IST)
+# Reports (snapshot, refreshed 25 Dec 2026 00:23 IST)
 
+- **PLAIN_SUMMARY.md**: start here. What we did and found, in plain language, without tables.
 - **REPORT.md**: the full write-up.
   - Part 1: grid study (decoder world model, 7 variants x 2 settings x 3 seeds).
   - Part 2: JEPA-style and JEDI-like extension, including 2.6 diagnostics.

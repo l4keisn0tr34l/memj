@@ -201,13 +201,21 @@ def main():
             sc = Scorer(qin, "nbr" if rest and rest[0] == "nbr" else "mem", kind == "mlp")
             opt = torch.optim.Adam(sc.parameters(), lr=1e-3)
             gen = torch.Generator().manual_seed(2)
+            vmask = ftr["valid"].float()
+            eps_ok = torch.nonzero(vmask.sum(1) > 0).squeeze(1)
+            n_ep, n_t = 64, 8                                   # 64 episodes x 8 targets; keys computed once per episode
             for step in range(a.steps):
-                i = torch.randint(0, len(rows_tr[0]), (a.bs,), generator=gen)
-                ep, mm = rows_tr[0][i], rows_tr[1][i]
-                s = sc.scores(ftr, ep, mm).masked_fill(~ftr["cand"][ep, mm], float("-inf"))
-                q = ftr["w"][ep, mm]
+                ep = eps_ok[torch.randint(0, len(eps_ok), (n_ep,), generator=gen)]
+                mm = torch.multinomial(vmask[ep], n_t, replacement=True, generator=gen)          # [E,8]
+                epf = ep[:, None].expand(-1, n_t).reshape(-1)
+                mmf = mm.reshape(-1)
+                qv = sc.query(ftr, epf, mmf).reshape(n_ep, n_t, -1)
+                kv = sc.keys(ftr, ep)                                                          # [E,T,dq]
+                sco = torch.einsum("emd,etd->emt", qv, kv) / math.sqrt(sc.dq)
+                sco = sco.masked_fill(~ftr["cand"][ep[:, None], mm], float("-inf"))
+                q = ftr["w"][ep[:, None], mm]
                 q = q / q.sum(-1, keepdim=True)
-                loss = -(q * torch.log_softmax(s, -1).masked_fill(q == 0, 0)).sum(-1).mean()
+                loss = -(q * torch.log_softmax(sco, -1).masked_fill(q == 0, 0)).sum(-1).mean()
                 opt.zero_grad(); loss.backward(); opt.step()
             with torch.no_grad():
                 res[des] = evaluate(lambda ep, mm: sc.scores(fte, ep, mm), fte, rows_te)

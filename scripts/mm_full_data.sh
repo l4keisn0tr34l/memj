@@ -14,6 +14,8 @@ free_gb() { df -B1 "$1" | tail -1 | awk '{printf "%.1f", $4/1e9}'; }
 log() { echo "[$(date -u +%H:%M:%S)] $*"; }
 # wait for the 5k-subset extraction to finish (same files; avoids two writers)
 while pgrep -f "pilot_mm.data --split train" >/dev/null; do sleep 30; done
+for pass in $(seq 1 25); do
+missing=0
 for i in 0 1 2 3 4 5 6 7 8 9; do
   part=part$i; zip=$RAW/train-$part.zip
   if [ -f data_mm/9x9/train_labels_$part.npz ]; then log "$part already done"; [ -f "$zip" ] && rm -f "$zip" && log "deleted $zip"; continue; fi
@@ -26,9 +28,9 @@ for i in 0 1 2 3 4 5 6 7 8 9; do
     log "download $part (D: free $d GB)"
     for try in 1 2 3; do
       .venv_mm/bin/python -I -m gdown --continue "${IDS[$i]}" -O "$zip" 2>&1 | tr '\r' '\n' | grep -v "%|" | tail -2
-      [ -f "$zip" ] && break; log "download retry $try"; sleep 60
+      [ -f "$zip" ] && break; log "download retry $try"; sleep 20
     done
-    [ -f "$zip" ] || { log "MM_DOWNLOAD_FAILED $part"; exit 5; }
+    [ -f "$zip" ] || { log "download of $part refused (Drive quota?); will retry next pass"; missing=1; continue; }
   fi
   log "extract $part (C: free $(free_gb /mnt/c) GB)"
   nice -n 15 .venv/bin/python -m pilot_mm.data extract_part --zip "$zip" --part $part --workers 3 --min_free_gb $MIN_C
@@ -37,4 +39,9 @@ for i in 0 1 2 3 4 5 6 7 8 9; do
   [ $rc -ne 0 ] && { log "MM_EXTRACT_FAILED $part rc=$rc (zip kept)"; exit 6; }
   rm -f "$zip" && log "verified and deleted $zip (D: free $(free_gb /mnt/d) GB, C: free $(free_gb /mnt/c) GB)"
 done
+[ $missing -eq 0 ] && break
+log "pass $pass: some parts still missing; next try in 1 h"
+sleep 3600
+done
+[ $missing -ne 0 ] && { log "MM_DOWNLOAD_GAVE_UP after 25 passes: $(ls data_mm/9x9/train | wc -l) trajectories"; exit 5; }
 log "MM_FULL_DATA_DONE: $(ls data_mm/9x9/train | wc -l) trajectories, C: free $(free_gb /mnt/c) GB"

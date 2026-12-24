@@ -90,3 +90,89 @@ OSError: [Errno 12] Cannot allocate memory
 [part3] 1000/2900 (66s, C: free 107.5 GB)
 [part3] 1500/2900 (96s, C: free 107.5 GB)
 [part3] 2000/2900 (137s, C: free 107.5 GB)
+[part3] 2500/2900 (177s, C: free 107.5 GB)
+{"part": "part3", "n": 2900, "seconds": 231, "c_free_gb": 106.8}
+[18:43:11] verified and deleted /mnt/d/memory_maze_raw/9x9/train-part3.zip (D: free 33.2 GB, C: free 106.8 GB)
+[18:43:11] download part4 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:43:14] download retry 1
+
+but Gdown can't. Please check connections and permissions.
+[18:44:17] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:45:21] download retry 3
+[18:46:24] MM_DOWNLOAD_FAILED part4
+[18:49:34] part0 already done
+[18:49:34] part1 already done
+[18:49:34] part2 already done
+[18:49:35] part3 already done
+[18:49:35] download part4 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:49:37] download retry 1
+[18:49:51] part0 already done
+[18:49:51] part1 already done
+[18:49:51] part2 already done
+[18:49:51] part3 already done
+[18:49:51] download part4 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:49:52] download retry 1
+
+but Gdown can't. Please check connections and permissions.
+[18:49:59] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:50:15] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:50:21] download retry 3
+
+but Gdown can't. Please check connections and permissions.
+[18:50:38] download retry 3
+[18:50:42] download of part4 refused (Drive quota?); will retry next pass
+[18:50:42] download part5 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:50:43] download retry 1
+[18:50:58] download of part4 refused (Drive quota?); will retry next pass
+[18:50:58] download part5 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:51:00] download retry 1
+
+but Gdown can't. Please check connections and permissions.
+[18:51:06] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:51:22] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:51:27] download retry 3
+[18:51:49] download of part5 refused (Drive quota?); will retry next pass
+[18:51:49] download part6 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:51:50] download retry 1
+Terminated
+[18:51:56] part0 already done
+[18:51:56] part1 already done
+[18:51:56] part2 already done
+[18:51:56] part3 already done
+[18:51:56] download part4 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:51:58] download retry 1
+
+but Gdown can't. Please check connections and permissions.
+[18:52:23] download retry 2
+
+but Gdown can't. Please check connections and permissions.
+[18:52:46] download retry 3
+[18:53:06] download of part4 refused (Drive quota?); will retry next pass
+[18:53:06] download part5 (D: free 33.2 GB)
+
+but Gdown can't. Please check connections and permissions.
+[18:53:07] download retry 1

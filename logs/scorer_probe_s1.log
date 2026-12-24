@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/aarnav/attjep/pilot/scorer_probe.py", line 232, in <module>
+    main()
+  File "/home/aarnav/attjep/pilot/scorer_probe.py", line 184, in main
+    m = json.load(open(os.path.join(rdir, "result.json")))["meta"]
+                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+FileNotFoundError: [Errno 2] No such file or directory: 'runs_followup/dec_revisit_Bc_s1/result.json'
