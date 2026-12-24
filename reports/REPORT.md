@@ -1,0 +1,558 @@
+# Pilot report: selective retrieval of past latents for long-horizon world-model prediction
+
+*Status: complete. All 66 runs finished (42 original + 24 extension), none failed. Part 1: original study. Part 2: JEPA-style and JEDI-like extension, with the cross-architecture answer in 2.3. The answers to the five questions asked before reading the results are after Part 2. Part 3: follow-ups (F-real done; B-content and long history running). Part 4: Memory Maze (in preparation).*
+
+Full generated tables: `results/summary.md` (every category, horizon bin, mode, secondary all-cells tables, per-run meta). Plots: `figures/`. Validation curves: `figures/val_curves/`. Convergence check: `results/convergence.md`.
+
+## Approved changes and decisions (all approved by the user; 0–9 before the full runs, 10–11 during them)
+
+| # | change | approved | why |
+|---|---|---|---|
+| 0 | Settings left open by the brief: 19×19 map, 7×7 egocentric view (agent at bottom-centre, facing up), actions forward/left/right/stay, prefix 200 + test 100 steps, W=16, k=8, 4-step rollout loss, 4000/200/500 train/val/test episodes per setting; design defaults 1–4 from the Stage 0 handoff (free-running latents, cell categories, greedy oracle, control = redraw cells out of view for W steps) | "go" (2026-12-21) | proposed in Stage 0 |
+| 1 | **Every variant gets each step's pose (row, col, heading) as input.** The data-collection policy never attempts a blocked move, so pose follows from the actions alone and reveals nothing about walls during free-running evaluation (unit test `test_no_blocked_moves_pose_follows_actions`). In B, pose also enters the learned query and keys. | user decision 1, option (a) | Without pose, a retrieved egocentric view can't be placed relative to the current view, so D≈A would be uninterpretable. |
+| 2 | JEPA-style and JEDI-like variants: A, B, D, E only, revisit setting only, 3 seeds | user | scope of the extension |
+| 3 | JEDI-like 4-step rollout loss feeds back the denoiser's one-shot clean-latent estimate at a random noise level | user | full sampling with gradients is too expensive |
+| 4 | JEDI-like diffusion: 1000-step (cosine) training schedule, 50-step deterministic DDIM sampling | user | |
+| 5 | Readouts: the JEPA/JEDI probe is trained on frozen target-encoder (EMA) latents of real observations. "Sample mean" is reported both as probe(mean of the 8 latents) and as the mean of the 8 probe distributions. "Spread" = share of sample pairs that disagree on a cell. | user | |
+| 6 | **Oracle D counts only in-map memory-resolvable cells** when choosing its covering steps. Cells outside the 19×19 map are constant walls, predictable from pose alone. | user (after smoke test) | 24% of memory-resolvable and 71% of novel target cells were out-of-map walls |
+| 7 | **All evaluation categories (in-window / memory-resolvable / novel) count in-map cells only.** All-cells numbers are reported as a secondary table. | user (after smoke test) | same reason as 6 |
+| 8 | **Training budget: 15k steps for every run.** Afterwards, if any variant's validation loss still fell by more than ~2% over the last 3k steps, I report it and propose resuming ALL runs to 30k. | user | time on this PC (~20 h for the original study at 15k) |
+| 10 | **All runs stop at 15k steps; no resume to 30k.** At the decision, every finished run failed the convergence check (validation loss still falling 2.2–5.1% over the last 3k steps). After all runs finished: 63 of 66 fail it (drops 1.8–5.1%). Convergence is a stated limitation. | user (2026-12-23) | time |
+| 11 | Two trivial baselines added to the evaluation tables, with no training: predict the most common cell type everywhere, and copy the last real observation | user (2026-12-23) | calibrate where A falls |
+| 9 | Run order: original study first (42 runs), then the JEPA/JEDI extension (24 runs), on this PC, 3 runs at a time (4 at a time filled GPU memory with no throughput gain) | user | Arsh's cluster is queued for 3–4 days; Kaggle rejected (bf16 unsupported on T4/P100, weekly GPU cap) |
+
+## Changes that only affect speed or bookkeeping (no design change)
+- C and G compute their 4-step training rollouts incrementally (cached real-history keys/values for C, carried hidden state for G) instead of recomputing the whole history. They are mathematically identical; `test_incremental_rollout_matches_recompute` checks this in full fp32. Evaluation uses the full recompute. Reason: recomputing needed 6.8 GB (C) and 6.0 GB (G) of GPU memory.
+- Retrieval precision is reported against D's full set of k steps, as the brief defines it. Precision against D's covering steps only, and recall of the covering steps, are reported as extra diagnostics.
+- Three runs were interrupted by a Windows-update reboot and resumed from their last checkpoint: dec_control_D_s1 (from step 8000), dec_control_E_s1 (4000), dec_control_F_s1 (2000). Checkpoints store model, optimiser, the numpy batch-sampling state, the random-retrieval generator and the torch/CUDA RNG states, so they see the same batches as an uninterrupted run; work since the last checkpoint was redone. Their train time counts the time up to the checkpoint plus the time after the resume. No other run was resumed; the runs killed when switching from 4 to 3 runs at a time were restarted from scratch.
+- All timing and VRAM numbers were measured with 3 runs sharing the GPU (RTX 3060 Ti 8 GB), so the train times are comparable between variants but not to a dedicated GPU.
+- Robustness fix made during the extension (2026-12-24, no effect on results): if a run fails after training finished (probe or evaluation), a retry now loads `ckpt_final.pt` and goes straight to the probe/evaluation instead of retraining. Probe and evaluation seed themselves, so the numbers are identical. No run has needed it so far.
+
+---
+
+# Part 1: original study (decoder world model, 7 variants × 2 settings × 3 seeds)
+
+All 42 runs finished; none failed. Numbers are mean ± sd over seeds 0, 1, 2. "Free-running" = condition on the 200-step real prefix, then roll the test segment open-loop with the true actions (memory = real prefix latents + the model's own predicted latents). "Teacher-forced" = one-step prediction with real observations up to t. Accuracy = per-cell accuracy of the predicted 7×7 view, in-map cells only (approved change 7). Horizon bins are steps into the test segment.
+
+Category sizes in the revisit test set (in-map cells over the test segments of 500 episodes): in-window 89.4%, memory-resolvable 9.8% (200,823 cells), novel 0.75% (15,321 cells). Novel cells are few, so novel numbers are noisy, especially in the short bins (at horizon 1 there are only ~15 novel cells in total).
+
+## 1.1 Revisit setting, free-running (main result)
+
+Memory-resolvable cells, accuracy (%) by horizon bin:
+
+| variant | 1 | 2–10 | 11–25 | 26–50 | 51–100 | 1–100 |
+|---|---|---|---|---|---|---|
+| A window | 53.5 ± 0.3 | 37.0 ± 0.3 | 19.9 ± 0.3 | 16.7 ± 1.0 | 13.9 ± 0.6 | 18.1 ± 0.6 |
+| B learned retrieval | 65.0 ± 0.2 | 64.2 ± 0.1 | 62.3 ± 0.2 | 61.7 ± 0.2 | 60.1 ± 0.5 | **61.2 ± 0.3** |
+| C full history | 62.3 ± 0.4 | 62.3 ± 0.2 | 61.2 ± 0.2 | 61.6 ± 0.4 | 60.7 ± 0.4 | **61.2 ± 0.4** |
+| D oracle retrieval | 66.9 ± 0.5 | 64.9 ± 0.1 | 62.8 ± 0.1 | 61.0 ± 0.5 | 59.3 ± 0.6 | **60.8 ± 0.4** |
+| E random retrieval | 54.8 ± 0.7 | 46.9 ± 0.7 | 41.1 ± 0.9 | 40.4 ± 0.4 | 38.6 ± 0.7 | 40.4 ± 0.3 |
+| F similarity retrieval | 53.6 ± 0.3 | 50.2 ± 0.6 | 39.8 ± 0.4 | 21.2 ± 0.2 | 17.1 ± 0.8 | 24.8 ± 0.4 |
+| G GRU | 54.7 ± 0.4 | 39.7 ± 0.1 | 26.1 ± 0.5 | 24.2 ± 0.5 | 22.1 ± 1.2 | 25.2 ± 0.7 |
+| *baseline: copy last real obs* | 35.5 | 23.5 | 19.1 | 20.7 | 21.6 | 21.4 |
+| *baseline: majority class* | 23.4 | 22.4 | 22.8 | 22.4 | 22.8 | 22.6 |
+
+The same at exact horizons 1 / 10 / 25 / 50 / 100 (memory cells): A 53.5 / 28.9 / 21.1 / 14.2 / 13.3; B 65.0 / 65.0 / 62.5 / 61.6 / 56.7; C 62.3 / 62.7 / 61.4 / 61.8 / 60.2; D 66.9 / 64.1 / 62.6 / 61.2 / 54.6; E 54.8 / 45.0 / 43.0 / 38.5 / 36.2; F 53.6 / 49.2 / 29.6 / 18.6 / 16.3; G 54.7 / 33.6 / 27.7 / 22.1 / 21.4.
+
+Novel and in-window cells, free-running, 1–100 (exact-horizon tables in `results/summary.md`):
+
+| variant | novel | in-window | all in-map |
+|---|---|---|---|
+| A | 16.5 ± 0.3 | 23.9 ± 1.0 | 23.3 ± 0.9 |
+| B | 40.5 ± 0.6 | 60.2 ± 0.1 | 60.2 ± 0.1 |
+| C | 40.3 ± 0.3 | 57.5 ± 0.7 | 57.7 ± 0.6 |
+| D | 39.5 ± 0.3 | 62.8 ± 1.0 | 62.4 ± 0.9 |
+| E | 23.6 ± 0.4 | 38.8 ± 0.9 | 38.8 ± 0.8 |
+| F | 25.2 ± 0.3 | 31.9 ± 0.2 | 31.2 ± 0.2 |
+| G | 18.1 ± 0.2 | 28.0 ± 0.5 | 27.6 ± 0.5 |
+| *copy last real obs* | 20.6 | 21.5 | 21.5 |
+| *majority class* | 23.8 | 22.1 | 22.2 |
+
+Plots: `figures/acc_dec_revisit_free_running.png` (accuracy vs horizon, one panel per category, one line per variant), `figures/acc_dec_revisit_teacher_forced.png`.
+
+## 1.2 Revisit setting, teacher-forced one-step accuracy (1–100)
+
+| variant | memory | novel | in-window |
+|---|---|---|---|
+| A | 55.5 ± 0.1 | 59.2 ± 0.1 | 95.4 ± 0.1 |
+| B | 64.5 ± 0.1 | 57.0 ± 0.2 | 95.4 ± 0.1 |
+| C | 63.3 ± 0.1 | 55.8 ± 0.3 | 95.2 ± 0.2 |
+| D | 65.5 ± 0.1 | 56.9 ± 0.2 | 95.3 ± 0.2 |
+| E | 56.6 ± 0.2 | 58.9 ± 0.1 | 94.8 ± 0.0 |
+| F | 55.9 ± 0.2 | 58.6 ± 0.2 | 94.8 ± 0.1 |
+| G | 56.0 ± 0.0 | 58.8 ± 0.1 | 95.0 ± 0.3 |
+| *copy last real obs* | 40.3 | 44.1 | 45.3 |
+| *majority class* | 22.6 | 23.8 | 22.1 |
+
+## 1.3 Retrieval diagnostics (revisit, 1–100, mean over seeds)
+
+| variant | mode | share of retrieved items that are real | precision vs D's set | recall of D's covering steps | useful rate* |
+|---|---|---|---|---|---|
+| B | free-running | 84.3% | 48.0% | 47.1% | 82.5% |
+| B | teacher-forced | 100% | 46.9% | 47.3% | 83.4% |
+| D | free-running | 78.5% | 100% | 100% | 70.2% |
+| E | free-running | 86.3% | 3.5% | 3.5% | 18.5% |
+| F | free-running | **22.3%** | 9.8% | 10.2% | 18.2% |
+| F | teacher-forced | 100% | 16.8% | 9.7% | 29.8% |
+
+\*useful rate = share of retrieved steps whose view contained at least one in-map memory-resolvable target cell. F's share of real items by horizon bin: 100% (1–10), 77.9% (11–25), 2.5% (26–50), 0.0% (51–100).
+
+## 1.4 Control setting (memory made uninformative by redrawing cells out of view for W steps)
+
+Free-running, 1–100: memory A 16.7 ± 0.4, B 15.5 ± 0.8, C 16.2 ± 1.2, D 16.0 ± 0.2, E 15.4 ± 0.4, F 16.2 ± 0.4, G 16.5 ± 0.6 (majority baseline 22.7, copy-last 17.8). Novel: A 17.4 ± 0.6, B 14.2 ± 0.7, D 16.3 ± 1.1. In-window: A 21.7 ± 1.5, B 21.0 ± 1.9, D 20.9 ± 0.8.
+Teacher-forced memory: every variant 41.9–42.3% (A 42.0 ± 0.1, B 42.0 ± 0.1, D 41.9 ± 0.0).
+Paired B − A, free-running 1–100: memory −1.2 ± 0.9 pp (per seed −1.2, −2.3, 0.0); novel −3.2 ± 0.3 pp (−3.6, −3.1, −2.9). The control-setting gap-closure ratios in `results/summary.md` divide by a D − A difference that is within seed noise (−0.7 pp), so **they are not meaningful** and should be ignored.
+
+## 1.5 Answers to the brief's questions
+
+**Does the oracle (D) beat the window model (A) on memory-resolvable cells in free-running rollouts?** Yes, by a wide margin: +42.7 ± 0.5 pp over 1–100 (60.8 vs 18.1), growing from +13.4 pp at horizon 1 to +45.4 pp at 51–100. In teacher-forced mode the gap is +10.1 pp. Memory is a real bottleneck for A here. The control setting confirms the gain comes from the content of memory: when memory is made uninformative, D's gain disappears (−0.7 pp, within noise).
+
+**How much of the D − A gap does B close? Does it beat E, F, C and G?**
+- B closes all of it in free-running: B − A = +43.1 ± 0.7 pp vs D − A = +42.7 ± 0.5 pp (closure 1.01; 0.86 at horizon 1, 0.97 at 2–10, ≈1.0 after that). In teacher-forced mode B closes 90% (9.1 of 10.1 pp).
+- B beats E (+20.8 ± 0.7 pp), F (+36.4 ± 0.1 pp) and G (+36.0 ± 0.8 pp) on memory cells, free-running 1–100, consistently over seeds.
+- **B does not beat C on memory cells**: +0.06 ± 0.34 pp (a tie). B is ahead of C on in-window cells (+2.7 ± 0.6 pp) and teacher-forced memory (+1.3 pp), and C is ahead at the longest horizons (exact h = 100: C 60.2 vs B 56.7). With 300-step episodes, full attention over the whole history is as good as selective retrieval; this pilot cannot tell whether selection wins at longer histories (that's the proposed long-history follow-up).
+- Caveats on reading this:
+  - **D is not a ceiling.** In free-running, B ≥ D from 26 steps on, and at exact horizon 100 D (54.6) is below both B and C. D's indices are fixed by the true trajectory, and as the rollout proceeds 30% of what D retrieves are the model's own generated latents (share real falls to 70% at 51–100). Its greedy cover is also not optimised for prediction (its useful rate, 70%, is below B's 83%).
+  - **Precision against the oracle is a weak measure.** B matches D's accuracy while only 48% of its retrieved steps are in D's set. B retrieves different but equally useful steps; precision against D should not be read as retrieval quality.
+
+**Does B lose accuracy on novel cells compared with A?** Not in free-running: B is +24.0 ± 0.9 pp above A on novel cells (caveat found later: this may partly reflect mixing of two latent spaces, see 1.7), because A's rollout drifts into nonsense (below the majority baseline from somewhere between steps 10 and 25 onwards) and B's does not. In **teacher-forced** mode, yes, slightly: B is −2.2 ± 0.2 pp below A on novel cells, and so are the other variants that attend to long memory (C −3.4, D −2.2). This small trade-off is consistent across seeds. It may reflect capacity (the retrieval variants have 4 self-attention layers to A's 5, to match parameters) or attention to memory distracting from the local prediction; this pilot does not separate the two.
+
+**In the control setting, is B no worse than A?** Slightly worse on novel cells, not clearly on memory cells (free-running 1–100). Memory: −1.2 ± 0.9 pp (per seed −1.2, −2.3, 0.0), small and not consistent across seeds. Novel: −3.2 ± 0.3 pp (per seed −3.6, −3.1, −2.9), consistent. In teacher-forced mode B is within 0.6 pp of A (memory 42.0 vs 42.0, in-window 94.0 vs 94.6). Note that in the control setting every variant's free-running accuracy collapses to 15–17% on memory cells, below the majority-class baseline (22.7%), so all models are poor there and the comparison is between failures.
+
+**Does B's advantage grow or shrink with horizon?** It grows: B − A on memory cells is +11.5 pp at horizon 1, +27.3 at 2–10, +42.4 at 11–25, +45.0 at 26–50, +46.2 at 51–100. Most of the growth is A collapsing: A's memory accuracy falls from 53.5% to 13.9%, while B falls only from 65.0% to 60.1% (56.7% at exactly h = 100). B's advantage over C shrinks with horizon and reverses at the end (+2.7 pp at h = 1, −0.7 pp at 51–100).
+
+**Where A falls relative to the trivial baselines.** (Caveat found later: possibly partly caused by mixing two latent spaces, see 1.7.) In free-running mode A falls below both baselines (majority class 22.6%, copy last real observation 21.4%) on memory cells from somewhere between horizons 10 and 25 onwards, and ends at 13.9% (51–100), around the level of guessing by cell-type frequency. G and F end only slightly above the baselines. In teacher-forced mode every model is far above both baselines (A 55.5% vs 40.3% copy-last on memory cells).
+
+## 1.6 Other observations
+- **Random retrieval (E) recovers about half of the gap** (40.4% vs A 18.1%, D 60.8%) in free-running, but only +1.1 pp in teacher-forced mode. Random real latents of the same map, placed using their pose, anchor the rollout against drift; the learned scorer adds another +20.8 pp on top.
+- **F fails because its memory fills with its own predictions.** Cosine similarity to the current (generated) latent selects generated latents: by 26–50 steps, 97.5% of F's retrieved items are generated, and F's accuracy falls to A's level. This is the hypothesis the proposed F-real follow-up would test directly.
+- **The GRU (G) is little better than A** (25.2% vs 18.1% free-running memory), so a compressed recurrent state does not carry the map in this setup.
+- **Cost:** B trains ~35% slower than A (102–111 vs 75–85 min with 3 runs sharing the GPU), C ~10% faster than A thanks to the incremental rollouts, D/E/F ~94 min. Peak training VRAM: A 1.70 GB, B 1.92 GB, C 1.65 GB, D/E 1.76 GB, F 1.88 GB, G 1.17 GB.
+
+## 1.7 Limitations
+- **Not converged.** All 42 decoder runs were still improving at 15k steps: validation loss fell 2.2–5.1% over the last 3k steps (`results/convergence.md`). The memory-using variants were improving fastest in the revisit setting (B 4.3%, C 4.1–4.5%, D 4.0–4.7% against A 3.1–3.7%), so the gaps between them and A could widen with more training, and the B vs C vs D ordering could change. By the user's decision, the runs were not extended to 30k.
+- One environment, one episode length (300 steps), one W and k. Full history (C) is cheap at this length, so the comparison against selective retrieval is not yet tested where it matters.
+- Every variant receives pose as input (approved change 1). This makes the retrieval easier: B's query and keys include pose, so B may be doing little more than a position lookup. The proposed B-content follow-up tests this.
+- Novel cells are 0.75% of test cells, so novel-cell numbers have large error bars at short horizons.
+- **Two latent spaces in free-running rollouts (found after the study; Part 4.4, section 2.6 e).** In the decoder version
+  a prediction z-hat = head(h_t) is appended to the history as it is, and nothing trains it to match the encoder's
+  latent of the same frame. Measured on the final checkpoints, z-hat is nearly as far from the real latent of the
+  same frame as two unrelated frames are (cos 0.46-0.49; G 0.29), and the decoder reads real latents at only 57-60%
+  cell accuracy (G 45%). So in free-running rollouts the window and memory mix real latents (prefix) with z-hat
+  (generated steps), and the model was trained on such mixed histories only through 4-step rollouts. Two results may
+  be partly caused by this: **A's free-running collapse below the trivial baselines** (A's window fills with z-hat
+  after 16 steps, a space it saw only briefly in training), and **B's free-running advantage on novel cells** (B keeps
+  attending to real prefix latents, which keeps part of its input in the familiar space; that advantage may then
+  reflect latent-space familiarity as well as memory content). Pose input may have helped B bridge the two spaces:
+  its retrieval query and keys include pose, which is identical for real and generated steps, while the latents are
+  not. The comparison between variants is still like-for-like (every variant has the same mixing), but these two
+  conclusions are flagged as possibly confounded. A grid rerun of A, B, D with a latent-matching loss is proposed
+  (GRID_LATENT_MATCH_PROPOSAL.md) to check which conclusions survive.
+- 3 seeds. Seed-to-seed spread is small (mostly < 1 pp), but 3 seeds cannot detect rare failure modes.
+
+## 1.8 Assessment
+There is a clear signal: in free-running rollouts, retrieving real past latents is the difference between a rollout that keeps the map (≈61% on memory-resolvable cells at 1–100 steps) and one that degrades to below trivial baselines (A, G). A learned scorer matches the heuristic oracle and clearly beats random and similarity retrieval. But at this history length it only ties full-history attention, and it pays a small teacher-forced cost on novel cells and in the control setting. The pilot therefore supports the narrower claim "access to real past latents is what prevents drift", not yet "learned *selective* retrieval beats the alternatives". That justifies a larger study only if it targets the open questions:
+1. **Longer histories** (e.g. 1000-step prefix), where full attention becomes expensive and selection may matter: A, B, C, D with accuracy, VRAM and time per step.
+2. **B-content**: B without pose in the retrieval query/keys, to test whether retrieval works beyond a position lookup.
+3. **F-real**: similarity retrieval restricted to real latents, to confirm the pollution explanation.
+4. **Train longer** (or until the convergence criterion is met) before drawing conclusions about B vs C vs D.
+5. A **standard benchmark** with published numbers (Memory Maze; draft plan in `MEMORY_MAZE_PLAN.md`).
+
+---
+
+# Part 2: JEPA-style and JEDI-like extension (A, B, D, E; revisit; 3 seeds)
+
+"JEDI-like" here means **a predictor with a diffusion head** (user's wording), not a reimplementation of any published JEDI model. All 24 runs finished; none failed. Same data, splits, seeds (0, 1, 2), 15k steps, optimiser and evaluation as Part 1 (revisit setting only, approved change 2).
+
+**How these models are read out.** Neither architecture has a pixel/cell decoder: they predict the latent of the next observation as produced by an EMA target encoder (stop-gradient), with a variance–covariance regulariser against collapse. To score cells, a probe (MLP, 4000 steps, batch 2048, lr 1e-3) is trained *after* the world model on frozen target-encoder latents of real training observations, then applied to the predicted latents (approved change 5). On real latents of test-segment observations this probe reads 97–98% of cells correctly in every run, so the readout is not the bottleneck (it bounds what the tables can show at ≈97–98%). Because the readout differs from the decoder's, absolute numbers should not be compared across architectures; compare variants within an architecture.
+
+## 2.1 JEPA-style (EMA target latents + VC regulariser; online encoder trained, never frozen)
+
+Free-running, memory-resolvable cells (%):
+
+| variant | 1 | 2–10 | 11–25 | 26–50 | 51–100 | 1–100 | per seed (1–100) |
+|---|---|---|---|---|---|---|---|
+| A window | 51.0 ± 1.7 | 35.7 ± 0.7 | 20.9 ± 0.0 | 20.3 ± 0.8 | 16.0 ± 1.2 | 20.1 ± 0.9 | 19.2 / 19.7 / 21.3 |
+| B learned retrieval | 65.1 ± 5.3 | 62.0 ± 5.0 | 58.5 ± 3.8 | 56.8 ± 3.1 | 58.1 ± 3.6 | **58.3 ± 3.7** | 55.2 / 63.5 / 56.2 |
+| D oracle retrieval | 77.5 ± 0.6 | 73.4 ± 0.5 | 68.2 ± 0.3 | 64.9 ± 0.8 | 68.1 ± 0.5 | **68.0 ± 0.5** | 68.5 / 67.2 / 68.2 |
+| E random retrieval | 51.5 ± 1.2 | 43.8 ± 0.1 | 40.0 ± 0.7 | 41.8 ± 0.6 | 41.0 ± 0.8 | 41.5 ± 0.6 | 42.1 / 41.7 / 40.6 |
+| *copy last real obs* | 35.5 | 23.5 | 19.1 | 20.7 | 21.6 | 21.4 | |
+| *majority class* | 23.4 | 22.4 | 22.8 | 22.4 | 22.8 | 22.6 | |
+
+Exact horizons 1 / 10 / 25 / 50 / 100 (memory): A 51.0 / 28.8 / 22.5 / 18.3 / 15.1; B 65.1 / 62.9 / 58.0 / 57.0 / 57.3; D 77.5 / 73.7 / 66.0 / 67.9 / 67.7; E 51.5 / 43.3 / 43.6 / 39.8 / 39.9.
+
+Other categories, 1–100 (free-running | teacher-forced):
+
+| variant | memory TF | novel FR | novel TF | in-window FR | in-window TF |
+|---|---|---|---|---|---|
+| A | 53.0 ± 1.3 | 17.2 ± 1.1 | 56.2 ± 1.4 | 24.4 ± 1.1 | 91.9 ± 0.3 |
+| B | 62.2 ± 3.9 | 39.0 ± 1.6 | 53.9 ± 0.0 | 54.1 ± 3.4 | 90.3 ± 0.2 |
+| D | 71.9 ± 0.5 | 39.9 ± 0.6 | 55.4 ± 0.1 | 67.0 ± 0.2 | 90.3 ± 0.1 |
+| E | 54.1 ± 0.6 | 23.4 ± 0.6 | 56.0 ± 0.9 | 41.0 ± 1.2 | 90.0 ± 0.1 |
+
+Retrieval (B, free-running 1–100): 85.4% of retrieved items real, precision vs D's set 27.5%, recall of D's covering steps 28.8%, useful rate 76.9% (decoder B: 48.0%, 47.1%, 82.5%).
+
+**Does B close the gap to D?** Mostly, not fully. Free-running memory 1–100: D − A = +47.9 ± 1.0 pp, B − A = +38.2 ± 3.9 pp, closure 0.80 (0.53 at horizon 1, 0.70 at 2–10, 0.80–0.82 after). D − B = +9.7 ± 4.2 pp, positive in all three seeds. Teacher-forced the closure is only 0.49 (B − A +9.2 of D − A +18.9 pp). B clearly beats random retrieval (B − E = +16.8 ± 3.7 pp free-running). **B is unstable across seeds here**: seed 1 reaches 63.5% while seeds 0 and 2 reach 55–56%. Seed 1 also has a lower final validation loss (0.252 vs 0.27 teacher-forced latent loss), but its retrieval precision is not higher (25.9% vs 28.3%), so I can't attribute the difference to better selection. With 3 seeds and unconverged training this spread is a caveat on the B number, not on its sign.
+
+Drift trade-off: as for the decoder, B is better than A on novel cells in free-running (+21.8 ± 2.0 pp) and slightly worse teacher-forced (−2.3 ± 1.4 pp; D −0.7, E −0.2).
+
+## 2.2 JEDI-like: a predictor with a diffusion head (the denoiser is conditioned on the predictor's features from the window, plus retrieved latents for B/D/E; JEPA-style target; trained end to end)
+
+The predictor's output conditions a denoiser (MLP, 1.6M parameters, predicts the clean latent; cosine schedule with 1000 training steps; 50-step deterministic DDIM at evaluation, approved change 4). At evaluation 8 futures are sampled per rollout, each rolled out on its own; memory receives that sample's own generated latents. Main table = **per-sample accuracy** (each of the 8 samples scored separately, then averaged).
+
+Free-running, memory-resolvable cells, per-sample accuracy (%):
+
+| variant | 1 | 2–10 | 11–25 | 26–50 | 51–100 | 1–100 | per seed (1–100) |
+|---|---|---|---|---|---|---|---|
+| A window | 36.0 ± 0.4 | 22.8 ± 0.3 | 16.6 ± 0.4 | 15.8 ± 0.1 | 15.2 ± 0.2 | 16.5 ± 0.2 | 16.6 / 16.3 / 16.7 |
+| B learned retrieval | 40.6 ± 0.6 | 35.9 ± 1.5 | 34.4 ± 1.8 | 34.8 ± 1.5 | 34.5 ± 1.6 | **34.8 ± 1.6** | 34.3 / 36.9 / 33.2 |
+| D oracle retrieval | 52.5 ± 0.9 | 44.4 ± 0.2 | 40.7 ± 0.3 | 37.2 ± 0.4 | 39.4 ± 0.6 | **39.7 ± 0.4** | 39.3 / 40.3 / 39.5 |
+| E random retrieval | 37.1 ± 0.6 | 26.5 ± 0.9 | 22.8 ± 0.8 | 23.1 ± 1.1 | 22.8 ± 1.2 | 23.4 ± 1.0 | 23.5 / 24.6 / 22.1 |
+| *copy last real obs* | 35.5 | 23.5 | 19.1 | 20.7 | 21.6 | 21.4 | |
+| *majority class* | 23.4 | 22.4 | 22.8 | 22.4 | 22.8 | 22.6 | |
+
+Exact horizons 1 / 10 / 25 / 50 / 100 (memory, per-sample): A 36.0 / 18.7 / 16.6 / 15.1 / 15.0; B 40.6 / 35.3 / 35.7 / 34.5 / 34.0; D 52.5 / 43.0 / 38.5 / 38.2 / 38.1; E 37.1 / 24.3 / 24.4 / 22.8 / 22.2.
+
+Both versions of the sample mean, and the spread between samples (free-running, 1–100):
+
+| variant | memory: per-sample | memory: probe(mean of 8 latents) | memory: mean of 8 probe distributions | spread, memory | spread, novel | spread, in-window |
+|---|---|---|---|---|---|---|
+| A | 16.5 ± 0.2 | 16.2 ± 0.2 | 18.4 ± 0.3 | 82.7 ± 0.2 | 82.8 ± 0.0 | 80.2 ± 0.3 |
+| B | 34.8 ± 1.6 | 45.7 ± 2.1 | 44.0 ± 1.6 | 66.3 ± 1.7 | 70.6 ± 3.1 | 69.3 ± 2.2 |
+| D | 39.7 ± 0.4 | 51.3 ± 0.9 | 50.1 ± 0.4 | 63.1 ± 0.5 | 69.3 ± 0.4 | 64.3 ± 1.4 |
+| E | 23.4 ± 1.0 | 30.2 ± 2.2 | 29.8 ± 1.6 | 78.4 ± 0.8 | 81.1 ± 0.1 | 77.4 ± 0.8 |
+
+Spread = share of sample pairs that predict a different cell type for the same cell (0 = all 8 samples agree). Per-sample accuracy varies little between the 8 samples (sd ≤ 1.1 pp at 1–100), but the samples disagree on most individual cells.
+
+Other categories, 1–100, per-sample (free-running | teacher-forced):
+
+| variant | memory TF | novel FR | novel TF | in-window FR | in-window TF |
+|---|---|---|---|---|---|
+| A | 38.7 ± 0.3 | 16.4 ± 0.1 | 41.9 ± 0.4 | 19.3 ± 0.3 | 83.4 ± 0.9 |
+| B | 42.4 ± 0.8 | 25.4 ± 2.3 | 40.0 ± 0.4 | 32.8 ± 2.0 | 81.4 ± 0.5 |
+| D | 50.4 ± 0.1 | 27.3 ± 0.2 | 39.8 ± 0.2 | 38.7 ± 1.1 | 81.8 ± 0.4 |
+| E | 39.5 ± 0.3 | 17.9 ± 0.3 | 40.4 ± 0.2 | 24.3 ± 1.2 | 81.6 ± 0.7 |
+
+Retrieval (B, free-running 1–100): 86.1% real, precision vs D's set 20.8%, recall of D's covering steps 30.4%, useful rate 75.9%.
+
+**Does B close the gap to D?** Partly. Per-sample, free-running memory 1–100: D − A = +23.2 ± 0.6 pp, B − A = +18.2 ± 1.7 pp, closure 0.79 (0.27 at horizon 1, rising to 0.80–0.89 after 25 steps); D − B = +4.9 ± 1.2 pp, positive in every seed. With the sample means the closure is similar: 0.84 for probe(mean latent) (B − A +29.5, D − A +35.1 pp) and 0.81 for the mean of probe distributions (+25.6 of +31.7 pp). Teacher-forced, B closes only 31% (B − A +3.7 of D − A +11.7 pp). B beats E by +11.4 ± 0.6 pp.
+
+**JEDI-like is the weakest architecture here.** Per-sample free-running accuracy on memory cells is about half the decoder's for B and D (34.8 / 39.7 vs 61.2 / 60.8), and its teacher-forced memory accuracy for A (38.7%) is *below* the copy-last baseline (40.3%). Single samples are noisy (high spread); averaging the 8 samples recovers 9–12 pp for B and D but not for A. Retrieval reduces the spread (B 66%, D 63% vs A 83% on memory cells), i.e. the samples agree more when the model has relevant memory. In-window teacher-forced accuracy (81–83%) is well below the decoder and JEPA (90–95%), so the diffusion head loses information even one step ahead. This may be a property of this small MLP denoiser and 15k steps rather than of the approach; I did not tune it (rule 3).
+
+Plots: `figures/acc_jepa_revisit_{free_running,teacher_forced}.png`, `figures/acc_jedi_revisit_{free_running,teacher_forced}.png`, `figures/jedi_spread_revisit.png`.
+
+## 2.3 Summary across architectures: does B close the gap to D?
+
+| architecture | D − A (FR memory, 1–100) | B − A | closure (FR) | D − B (pp, seed sd) | closure (TF) |
+|---|---|---|---|---|---|
+| decoder | +42.7 | +43.1 | **1.01** | −0.4 ± 0.7 | 0.90 |
+| JEPA-style | +47.9 | +38.2 | **0.80** | +9.7 ± 4.2 | 0.49 |
+| JEDI-like (per-sample) | +23.2 | +18.2 | **0.79** | +4.9 ± 1.2 | 0.31 |
+
+In the decoder version learned retrieval matches the oracle. In the JEPA-style and JEDI-like versions it does not: it closes about 80% of the gap in free-running rollouts and only 30–50% teacher-forced, and its overlap with the oracle's choices is lower (precision vs D's set 27.5% JEPA, 20.8% JEDI, 48.0% decoder). One plausible reason, not tested here: the decoder's per-cell reconstruction loss gives the retrieval scorer a sharper signal about which past views contain the cells being predicted than a latent-prediction loss does. In all three architectures B beats random retrieval by a wide margin, B stays above the trivial baselines at long horizons while A falls below them, and B costs 1.9–2.3 pp on novel cells teacher-forced.
+
+Note the oracle itself is relatively stronger in the JEPA-style model (D 68.0% vs decoder D 60.8%, with the readout caveat above), so the JEPA-style D sets a higher bar.
+
+## 2.4 Cost (revisit, 3 runs sharing the GPU)
+
+| architecture | variant | train min | eval min | peak train VRAM | total trainable params |
+|---|---|---|---|---|---|
+| JEPA | A / B / D / E | 79–87 / 105–113 / 90–97 / 90–94 | 0.3–0.6 | 1.70 / 1.99 / 1.76 / 1.76 GB | 3.02M / 3.00M / 2.90M / 2.90M |
+| JEDI | A / B / D / E | 92–99 / 115–122 / 101–107 / 93–108 | 2.4–5.8 | 1.76 / 2.05 / 1.82 / 1.82 GB | 4.59M / 4.57M / 4.48M / 4.48M |
+
+Parameter counts exclude the EMA target encoder (a non-trained copy) and the evaluation probe. JEDI's count includes the 1.6M-parameter denoiser. The two shortest JEDI evaluations (B s2, E s2) ran with fewer jobs sharing the GPU at the end of the queue.
+
+## 2.5 Limitations specific to the extension
+- Not converged: validation loss still fell 1.8–3.6% (JEPA) and 2.9–3.7% (JEDI) over the last 3k steps; 63 of all 66 runs exceed the 2% criterion (the three that don't are JEPA A s0/s2 and E s2, at 1.8–2.0%).
+- Readout by a post-hoc probe, so absolute accuracies are not comparable with the decoder's.
+- JEPA-B seed spread (55–64%) is large; more seeds would be needed to pin down the JEPA closure.
+- Design details of the extension that I chose and that were not separately approved: VC regulariser weights (variance 1.0, covariance 0.04), EMA momentum 0.996 → 1.0 (cosine), LayerNorm without affine parameters on the encoder output (JEPA/JEDI only), the denoiser predicting the clean latent rather than the noise, and the probe recipe (4000 steps, batch 2048, lr 1e-3). They are identical for every variant within an architecture.
+
+## 2.6 Diagnostics (evaluation only, no retraining; requested by the user)
+
+**EMA note.** The target encoder's momentum follows a cosine schedule from 0.996 to 1.0, so by the end of training
+the target encoder no longer updates: it is frozen at the end. That can widen any gap between online and target
+latents (the online encoder keeps learning, the target does not).
+
+**(a) Online vs target encoder, same real observations, final checkpoint** (pilot/diag_latent.py,
+results/diag_latent.json). Cosine similarity 0.997-0.998, L2 distance 0.68-0.89 in every JEPA and JEDI run. For
+scale: latent norm 11.31, L2 between latents of different observations 15.98. The two encoders are nearly
+identical.
+
+**(b) Share of real (not generated) items among B's retrievals in free-running rollouts**: decoder 84.3%, JEPA
+85.4%, JEDI 86.1%. B draws on real prefix memories at the same rate in all three architectures.
+
+**(c) Re-evaluating A, B and D with every real step (window and memory) encoded by the target encoder**, so memory
+holds one latent space (pilot/diag_closure.py). B's closure of the A-D gap, before -> after:
+
+| | free-running | teacher-forced |
+|---|---|---|
+| JEPA | 0.80 -> 0.80 | 0.49 -> 0.49 |
+| JEDI (per sample) | 0.79 -> 0.79 | 0.31 -> 0.31 |
+
+Per-seed accuracies change by at most 0.1 pp. Teacher-forced memory is entirely real latents, yet teacher-forced
+closure is the lowest; so mixing online and target latents is not why B falls short of D in these architectures.
+
+**(d) JEDI sample spread (8 samples, one-step teacher-forced).** Mean pairwise L2 between samples 7.5-8.3; sample
+to real target 7.8-8.6; mean of the 8 samples to target 5.9-6.6; between different observations 15.96. Cell
+disagreement between samples: memory cells 63-83% free-running; teacher-forced 18-20% in-window and 50-60%
+memory. The samples are **not** nearly identical: the diffusion head does use the noise, and its samples are too
+spread out (each sample is about half as far from the target as an unrelated observation), not collapsed.
+
+**(e) Decoder version: predicted vs real latents (z-hat vs z).** See Part 4.4: on the grid, a one-step prediction
+z-hat = head(h_t) is nearly as far from the real latent of the same frame as two unrelated frames are
+(cos 0.46-0.49; G 0.29), and the decoder reads real latents at only 57-60% cell accuracy. Free-run histories
+and B's memory therefore mix two latent spaces in the decoder version too; retrieval still matched the oracle.
+
+---
+
+# Answers to the five questions asked before reading the results
+
+**1. Every way the runs differ from the prompt.** Not "none". Approved changes: 0–11 in the table at the top (pose as input; in-map categories and oracle; 15k steps without reaching convergence; trivial baselines; JEPA/JEDI scope; JEDI rollout loss, schedule and sampler; probe readout; 3 runs at a time on this PC). Not separately approved, listed for completeness:
+- (a) JEPA/JEDI design details listed in 2.5 (regulariser weights, EMA schedule, encoder-output LayerNorm, x0-prediction, probe recipe). Also: the JEDI denoiser is conditioned on the predictor's output features (the transformer that reads the window and, for B/D/E, cross-attends to the retrieved latents), not on the raw window and retrieved latents directly.
+- (b) C and G use incremental training rollouts, which are mathematically identical (tested).
+- (c) Three decoder control runs resumed from checkpoints after a reboot (D s1 from step 8000, E s1 from 4000, F s1 from 2000), with optimiser and RNG states restored.
+- (d) A robustness change to `pilot/train.py` at 07:03 IST on Dec 24 (a retry after a finished training goes straight to evaluation). Three JEPA seed-0 runs (A, B, D) started under the old code, all others under the new; no run used the new path, so the computation is identical.
+- (e) All timings were measured with 3 runs sharing one GPU.
+- (f) Total parameter counts differ between architectures (decoder 3.35–3.46M, JEPA 2.90–3.02M, JEDI 4.48–4.59M, all within the 1–5M range); within an architecture, variants are matched to within 5%.
+
+**2. Encoder trainable parameters, and whether the encoder changed.** Every run, every variant and architecture: **442,560 trainable encoder parameters** (`requires_grad=True`; nothing frozen). Relative L2 change of the encoder weights between `ckpt_init.pt` (step 0) and `ckpt_final.pt` (step 15,000), per variant (range over 3 seeds):
+
+| architecture | A | B | C | D | E | F | G |
+|---|---|---|---|---|---|---|---|
+| decoder, revisit | 2.36–2.39 | 2.41–2.50 | 2.41–2.43 | 2.48–2.58 | 2.39–2.41 | 2.40–2.45 | 2.29–2.31 |
+| decoder, control | 2.30–2.32 | 2.24–2.37 | 2.28–2.32 | 2.30–2.41 | 2.30–2.36 | 2.26–2.39 | 2.28–2.33 |
+| JEPA-style | 1.70–1.71 | 1.68–1.69 | – | 1.68–1.69 | 1.69–1.70 | – | – |
+| JEDI-like | 1.58–1.59 | 1.58–1.59 | – | 1.58–1.59 | 1.58 | – | – |
+
+(Relative change = ‖θ_final − θ_init‖ / ‖θ_init‖ of the trained (online) encoder; values above 1 mean the weights moved further than their initial norm. For JEPA/JEDI the EMA target encoder is a non-trained copy that follows the online encoder and is not counted.)
+
+**3. Same data, steps, optimiser and seeds.** Yes. Every run of a setting used the same files (`data/revisit_{train,val,test}.npz` or `data/control_*`; 4000 / 200 / 500 episodes), 15,000 steps, AdamW (lr 3e-4, betas 0.9/0.95, wd 0.05, warm-up 1000, cosine to 10%, clip 1.0, bf16), batch 32 episodes, and seeds 0, 1, 2 (`RECIPE` in `pilot/train.py`; recorded in every `result.json` → `meta.recipe`, `meta.steps`, `meta.seed`).
+
+**4. Free-running fed the model its own predictions, with no ground-truth leakage.** Yes. In free-running mode only the 200 prefix observations are encoded; for each of the 100 test steps the model's predicted latent is appended to the window and to memory, and only the true actions and poses (which follow from the actions alone; approved change 1) are given. `test_free_running_ignores_test_segment_observations` replaces every observation after the prefix with observations from a different episode and checks that every predicted latent is unchanged (and, as a sanity check, that changing one prefix observation does change them), for all 7 variants × 3 architectures. The retrieval logs confirm generated latents were used: the share of real retrieved items drops below 100% after the prefix (e.g. decoder F: 0% real at 51–100 steps).
+
+**5. Retrieval and oracle future-leakage tests.** All passed. The suite was rerun on the final code after all runs finished (`logs/stage2_tests_final.log`, 89 passed); the relevant lines, copied from the log:
+
+```
+tests/test_env.py::test_no_blocked_moves_pose_follows_actions[revisit] PASSED
+tests/test_env.py::test_oracle_only_uses_steps_older_than_window[revisit] PASSED
+tests/test_env.py::test_no_blocked_moves_pose_follows_actions[control] PASSED
+tests/test_env.py::test_oracle_only_uses_steps_older_than_window[control] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[dec-A] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[dec-B] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[dec-C] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[dec-D] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[dec-E] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[dec-F] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[dec-G] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jepa-A] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jepa-B] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jepa-C] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jepa-D] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jepa-E] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jepa-F] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jepa-G] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jedi-A] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jedi-B] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jedi-C] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jedi-D] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jedi-E] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jedi-F] PASSED
+tests/test_models.py::test_no_future_leakage_teacher_forced[jedi-G] PASSED
+tests/test_models.py::test_window_is_strict[dec-A] PASSED
+tests/test_models.py::test_window_is_strict[dec-B] PASSED
+tests/test_models.py::test_window_is_strict[dec-D] PASSED
+tests/test_models.py::test_window_is_strict[dec-E] PASSED
+tests/test_models.py::test_window_is_strict[dec-F] PASSED
+tests/test_models.py::test_retrieval_candidates_and_early_steps[B] PASSED
+tests/test_models.py::test_retrieval_candidates_and_early_steps[D] PASSED
+tests/test_models.py::test_retrieval_candidates_and_early_steps[E] PASSED
+tests/test_models.py::test_retrieval_candidates_and_early_steps[F] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[dec-A] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[dec-B] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[dec-C] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[dec-D] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[dec-E] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[dec-F] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[dec-G] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jepa-A] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jepa-B] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jepa-C] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jepa-D] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jepa-E] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jepa-F] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jepa-G] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jedi-A] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jedi-B] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jedi-C] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jedi-D] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jedi-E] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jedi-F] PASSED
+tests/test_models.py::test_free_running_ignores_test_segment_observations[jedi-G] PASSED
+======================== 89 passed in 115.68s (0:01:55) ========================
+```
+`test_window_is_strict` runs only on the decoder variants; the predictors (window, retrieval, oracle, random, similarity) are the same classes for all three architectures (`build_predictor` in `pilot/models.py` does not depend on the architecture), and the teacher-forced leakage and free-running tests above cover all 21 architecture × variant pairs.
+
+---
+
+# Reproduction
+
+- Environment: Python 3.12.3, torch 2.11.0+cu128 (CUDA 12.8), numpy 2.5.5, matplotlib 3.11.2, pytest 9.2.0; RTX 3060 Ti 8 GB under WSL2 (Ubuntu 24.04), NVIDIA driver 621.01. No torch.compile (nvcc unavailable).
+- One command per stage (see README.md):
+  - Stage 1 data: `scripts/stage1_data.sh`
+  - Stage 2 tests: `scripts/stage2_tests.sh` (89 tests, all passed before training, `logs/stage2_tests.log`, and again on the final code, `logs/stage2_tests_final.log`)
+  - Stage 3 smoke: `STEPS=1000 scripts/stage3_smoke.sh`
+  - Stage 4 full runs: `STEPS=15000 PAR=3 scripts/stage4_full.sh`
+  - Stage 5 tables/plots/convergence: `scripts/stage5_report.sh`
+- Seeds: training seeds 0, 1, 2 (batch sampling `numpy.default_rng(seed)`, model init `torch.manual_seed(seed)`, random retrieval generator `seed + 4242`, probe `seed + 777`, evaluation `10000 + seed` / `20000 + seed`, validation loss fixed 54321 / 12345). Data: train episodes use env seeds 0–3999, val 1,000,000+, test 2,000,000+ (separate maps).
+- Training recipe (identical for every variant, `pilot/train.py` RECIPE): 15,000 steps; batch 32 episodes × 32 teacher-forced targets + 4 rollout starts × 4-step rollouts per episode; AdamW lr 3e-4, betas (0.9, 0.95), weight decay 0.05 (not on biases/norms), 1000-step linear warm-up then cosine to 10%, gradient clip 1.0, bf16 autocast; W = 16, k = 8.
+- Models: latent 128, model width 192, 4 heads, RoPE. Encoder (442,560 trainable parameters, never frozen) and decoder (441,927) are shared by all variants. Predictor parameters: A 2,554,560 (5 layers + pad MLP), B 2,536,256, C 2,554,560, D/E/F 2,437,440, G 2,512,056; totals 3.35–3.46M.
+- JEPA/JEDI: the encoder adds a LayerNorm without affine parameters on its output; EMA target encoder (momentum 0.996 → 1.0, cosine); VC regulariser variance 1.0, covariance 0.04; JEDI denoiser MLP (hidden 256, 3 adaLN blocks, 1.6M parameters) predicting the clean latent, cosine ᾱ schedule with 1000 steps, 50-step DDIM (η = 0), 8 samples at evaluation; probe 4000 steps, batch 2048, lr 1e-3 on frozen target-encoder latents.
+- Encoder training check: every run's encoder changed substantially between `ckpt_init.pt` and `ckpt_final.pt` (relative L2 change: decoder 2.24–2.58, JEPA 1.68–1.71, JEDI 1.58–1.59; per-run values in `results/summary.md`).
+- Stage 4 was driven by `scripts/autopilot.sh` after the first launch (it waited for `stage4_full.sh`, reran anything unfinished, then ran Stage 5); logs in `logs/stage4_*.log`, `logs/autopilot.log`, per-run logs in `logs/runs/`.
+
+# Part 3: Follow-ups (approved 2026-12-24)
+
+## 3.1 F-real: similarity retrieval restricted to real prefix steps (evaluation only)
+F's candidates restricted to real (prefix) steps in free-running rollouts; same checkpoints
+(result_freal.json in runs/dec_*_F_s*). Revisit, free-running, memory cells 1-100: F 24.8% -> F-real
+39.9 ± 1.1%, about equal to random retrieval E (40.4%) and far below learned retrieval B (61.2%). By horizon bin
+53.6 / 50.2 / 42.3 / 37.0 / 38.2. Novel 30.6%, in-window 46.3%. Precision against D's set 11.4%, useful-retrieval
+rate 29.5%. Control setting unchanged (16.4%). Teacher-forced F-real equals F exactly (all candidates are real
+there), as it should. So F's weakness in free-running was partly retrieving its own generated steps, but even
+restricted to real memories, raw latent similarity is no better than random choice.
+
+## 3.2 B-content (no pose in B's query and keys): running
+## 3.3 Long history (41x41 map, 1,000-step prefix, 25 age buckets; A, B, C, D): queued
+
+# Part 4: Memory Maze 9x9 (in preparation; no training yet)
+
+## 4.1 Approved by the user (2026-12-24)
+- Data: official offline dataset (Google Drive), 9x9, standard 1k eval set; 5k-train subset approved
+  (first 5,000 trajectories by sorted file name from train parts 0-1). Full 29k proposed, pending.
+- Variants A, B, C, D, E, G, decoder architecture, 3 seeds each, same 50k steps. Run order A, B, D, then C, E, G.
+- Encoder: DreamerV2-style CNN (4 conv 4x4 stride 2, 32-64-128-256 channels, linear to 256), 0.95M params,
+  trainable, same for all variants. Decoder: 4 transposed convs to 64x64x3, image MSE, 3.8M params. Latent 256-d.
+- Predictors as on the grid (192 wide); pose removed from all inputs (final decision after B-content results).
+- W = 16, k = 8, 25 log-scale age buckets.
+- Whole 1,001-frame trajectories, batch 8, 128 teacher-forced next-step targets + 16 four-step rollouts per
+  trajectory; AdamW 3e-4, warmup, cosine; 50k steps.
+- Paper map probe (walls on maze_layout, objects targets_vec MSE): state = [z_t, h_t] + agent_pos + agent_dir,
+  identical for all variants; filtered states; comparability with published numbers only. It favours models
+  that keep a running map (RSSM / GRU / full history) over on-demand retrieval.
+  Baselines at the same budget: per-frame autoencoder (state [z_t, 0]) and constant (zero input).
+- Main metric: view probe, one per variant, trained on that variant's own real-frame latents z_t + agent_pos +
+  agent_dir (training split only); paper's 4x1024 MLP (LayerNorm, ELU), Adam 3e-4, 10k steps, batch 1,024.
+  Targets: wall/free for each tile the ray-caster marks visible; object presence/position in view.
+  Applied to each variant's predicted frames. Upper bound = accuracy on held-out real frames; plateau checked.
+- Free-run: five 100-step free-runs from t0 = 500, 600, 700, 800, 900 with true actions, each conditioned on
+  all real frames before t0. Categories relative to real data before t0: seen (age buckets since the last real
+  sighting) vs never seen; reported by horizon bin. During free-run age >= horizon by construction.
+  In-window vs memory categories only in filtered evaluation. Image MSE of predicted frames as secondary.
+- Oracle D: greedy cover of the target frame's memory tiles by past steps outside the window (up to k);
+  in free-run only real steps before t0.
+- Ray-caster: 2-D DDA over maze_layout, 80 deg FOV; own tile excluded everywhere; free tiles only if their floor
+  is in view (camera 0.45 tiles high, 5.71 deg pitch); >= 3 of 161 rays per tile. Validated against MuJoCo
+  depth renders, 400 frames: recall 0.987, precision 0.904.
+- 15x15 later for the never-seen question.
+- JEPA/JEDI for Memory Maze only later, with the fixes in JEPA_JEDI_RERUN_PROPOSAL.md; no 32 h grid rerun.
+
+## 4.2 Verified facts about the data
+- maze_layout 1 = free, 0 = wall, indexed [y, x]; agent_pos = (x, y) in tile units (tile = floor); agent_dir
+  unit vector; camera fovy 80 deg; camera pose equals agent_pos / agent_dir.
+- action[t] produced image[t]; action[0] empty (unit test on real data; fails under an off-by-one).
+- Objects 0/1/2 are red/green/blue in every episode checked; positions fixed within an episode.
+- Paper leaves probe batch size, probe steps and objects-MSE unit unspecified. pydreamer: probe trained
+  jointly on detached features; objects MSE = squared Euclidean distance per object (grid units^2), mean
+  over objects.
+
+### Approved by the user (2026-12-24, second round)
+- Full 9x9 training set (29k), same 50k steps. Conditions: stop and ask if C: free space drops below 25 GB
+  at any point; report the drive type and measure data-loading throughput in the timing test; 15x15 data on E:.
+- View-probe re-encoding (option a) rejected: re-encoding through each variant's own encoder makes blur
+  robustness a confound. Main metric instead: ONE shared, fixed pixel-space judge (small CNN) trained on
+  real frames of the training split + agent_pos + agent_dir; predicts wall/free per visible tile, object
+  in view and agent-centred position. Applied to every variant's decoded predicted frames. Report its
+  accuracy on held-out real frames (ceiling) and on one-step teacher-forced decoded predictions (blur cost).
+  Secondary: probe on z applied to z-hat (option b), with transfer measured on one-step predictions.
+  Option c (current-frame reconstruction loss) rejected.
+
+### Approved by the user (2026-12-24, third round)
+- z-hat gap in Memory Maze: option 3. Latent-matching loss ||head(h_t) - sg(z_{t+1})||^2 next to the image loss,
+  with LayerNorm without learnable scale/shift on z (encoder output) and on the head output, so the encoder cannot
+  shrink z to game the loss. Loss weight chosen by a short sweep on variant A (about 3 values), judged on validation
+  free-run accuracy, then fixed for ALL variants.
+- A seed 0 trained to 5k steps first; the z-hat / z gap measured as in the grid diagnostic and sent to the user before
+  any other run. A seed 0 then resumes (not retrained).
+- Grid: long-history run unchanged. z-hat gap added to the grid discussion (1.7) with the two flagged conclusions;
+  a grid rerun of A, B, D x 3 seeds with option 3 proposed, not started.
+- All ten choices of 4.3 approved; choice 9's subset rule applies only if we fall back from the full 29k.
+
+### Approved by the user (2026-12-24, fourth round)
+- Pose decision and the Memory Maze sweep held until all B-content runs finish. If B-content seeds 1-2 confirm
+  seed 0, the intended plan is: Memory Maze main runs WITH agent_pos and agent_dir as input to every variant, plus
+  one extra variant, B without pose in its retrieval query and keys (3 seeds).
+- Sweep: lambda in {0.01, 0.1, 1} on A seed 0 (full 50k schedule), gap check at 5k, selection at 10k on 500
+  held-out validation trajectories (also excluded from the judge), winner resumes. Also logged throughout: z
+  variance across frames (mean per-dimension std over a batch) and the image loss; a lambda is rejected if z
+  variance collapses or its validation image loss is clearly worse than the lowest-lambda run.
+- Grid latent-matching rerun: A, B, D and B without pose, 3 seeds each; after Memory Maze.
+
+### Approved by the user (2026-12-24, fifth round): latent-matching weight sweep
+- 4 runs of A seed 0, lambda in {0, 0.01, 0.1, 1}; all four share LayerNorm without learnable scale/shift on z and
+  z-hat, so only lambda differs. lambda = 0 is labelled "LayerNorm, no latent loss" (not the grid design, which had
+  no LayerNorm). Gap check at 5k
+  for all four.
+- Collapse checks relative to lambda = 0 at the same step: reject if the mean per-dimension std of z across frames,
+  or the effective rank of z over a batch (exp of the entropy of normalised singular values), is below half of
+  lambda = 0's. Image sanity filter: reject if validation image MSE at 10k is > 5% above lambda = 0's.
+- Selection by judge free-run accuracy on the 500 validation trajectories; if the top two are within 1 pp, the
+  smaller lambda.
+- **lambda is tuned on variant A only and then applied unchanged to all variants.** It is the one hyperparameter
+  of the Memory Maze study chosen on a variant; it was chosen on the no-memory variant, not on B or D.
+
+## 4.3 Choices I made (all ten approved by the user, 2026-12-24)
+1. Image loss: MSE on pixels scaled to [0, 1], mean over pixels and channels.
+2. Judge architecture: the same CNN layout as the world-model encoder (4 conv 4x4 stride 2,
+   32-64-128-256), flatten, concat agent_pos (scaled to [-1, 1]) + agent_dir, MLP 2x512 (LayerNorm, ELU);
+   ~1.6M params. One judge, one seed, trained once, then frozen for all variants.
+3. Judge training: Adam 3e-4, batch 256 frames sampled uniformly from training-split trajectories and steps,
+   20k steps; ceiling measured on the 1k eval trajectories (real frames). Plateau: < 0.2 pp gain over the
+   last 2k steps.
+4. Judge / view-probe targets: wall/free for the 81 tiles in global coordinates, loss only on ray-cast-visible
+   tiles. Object k in view = its tile is ray-cast visible; presence by BCE; position (targets_vec, tile units)
+   by MSE only when present. On predicted frames the judge gets the TRUE agent_pos / agent_dir of that step.
+5. z-probe (secondary, option b) uses the same targets as the judge.
+6. Map probe: trained on filtered states of the training split (steps sampled uniformly), evaluated on the
+   eval trajectories, steps 500-1000, as in the paper.
+7. Per-frame autoencoder baseline: 3 seeds, 50k steps, batch 8 trajectories, reconstructs 1,536 frames
+   per step (as many as the world models decode).
+8. Probe plateau criterion: validation accuracy improves by < 0.2 pp over the last 2k of 10k steps.
+9. Data: 5k subset = first 5,000 trajectories by sorted file name; files decoded in data-loader workers
+   (no decompressed copy; it would be ~360 GB for 29k).
+10. Ray-cast labels stored per trajectory; categories and oracle D computed from them at evaluation time.
+
+## 4.4 Diagnostic before training: z-hat vs z on the grid (decoder version, revisit, 3 seeds; CPU, no training)
+What goes into the history during rollouts and free-running on the grid: z-hat = head(h_t), the predicted
+latent itself, not a re-encoded prediction (pilot/train.py rollout loss; pilot/evaluate.py free-run).
+Memory Maze is coded the same way unless the user decides otherwise. One-step teacher-forced predictions on
+100 test episodes (pilot/diag_zhat.py, results/diag_zhat.json):
+
+| variant | cos(z-hat, z) | L2(z-hat, z) | L2 consecutive frames | L2 different frames | L2(z-hat, z) / L2 different | decoder acc on z-hat | decoder acc on real z |
+|---|---|---|---|---|---|---|---|
+| A | 0.48 | 17.3 | 14.2 | 18.7 | 0.93 | 92.5% | 58.3% |
+| B | 0.47 | 17.0 | 14.7 | 19.5 | 0.87 | 93.3% | 57.6% |
+| C | 0.49 | 16.1 | 13.9 | 18.5 | 0.87 | 93.0% | 60.4% |
+| D | 0.46 | 17.6 | 15.7 | 20.9 | 0.84 | 93.3% | 57.7% |
+| E | 0.46 | 17.4 | 14.3 | 19.1 | 0.91 | 92.1% | 56.7% |
+| G | 0.29 | 20.2 | 9.8 | 14.4 | 1.40 | 92.1% | 45.3% |
+
+z-hat and the real latent of the same frame are nearly as far apart as latents of two different frames, and
+further apart than consecutive frames. The decoder (trained only on z-hat) reads real z at 57-60% cell accuracy
+(45% for G). So on the grid, free-run histories and B's memory mix two latent spaces (real z for the prefix,
+z-hat for generated steps); B's free-run query comes from z-hat tokens, its prefix keys from real z.
+
+## 4.5 Open
+- Pose input: after B-content results.
+- Sweep details for the latent-matching weight (my proposal, pending): see the message of 2026-12-24 and
+  MEMORY_MAZE_PLAN.md.

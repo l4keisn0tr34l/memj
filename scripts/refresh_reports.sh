@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Copy the current report, results tables, proposals and figures into reports/ (one folder to read everything).
+set -e
+cd /home/aarnav/attjep
+rm -rf reports && mkdir -p reports/figures reports/proposals
+cp REPORT.md reports/
+cp results/summary.md results/convergence.md reports/
+[ -f results/bcontent.md ] && cp results/bcontent.md reports/ || true
+cp -r figures/. reports/figures/
+cp FOLLOWUP_PROPOSAL.md JEPA_JEDI_RERUN_PROPOSAL.md GRID_LATENT_MATCH_PROPOSAL.md GRID_BC_SUPERVISED_PROPOSAL.md MEMORY_MAZE_PLAN.md reports/proposals/
+cat > reports/README.md <<MD
+# Reports (snapshot, refreshed $(TZ=Asia/Kolkata date '+%d %b %Y %H:%M IST'))
+
+- **REPORT.md**: the full write-up.
+  - Part 1: grid study (decoder world model, 7 variants x 2 settings x 3 seeds).
+  - Part 2: JEPA-style and JEDI-like extension, including 2.6 diagnostics.
+  - Part 3: follow-ups (F-real, B-content, long history).
+  - Part 4: Memory Maze (in preparation).
+- **summary.md**: every results table (all variants, settings, horizons, categories).
+- **convergence.md**: the convergence check for every run.
+- **bcontent.md**: B without pose vs B, A, D, E (when available).
+- **figures/**: accuracy-by-horizon plots, example episodes, validation curves, JEDI spread.
+- **proposals/**: follow-up and rerun proposals and the Memory Maze plan with all decisions.
+
+Times are in IST. Copies of the files at the repository root and in results/; refresh with scripts/refresh_reports.sh.
+MD

@@ -87,3 +87,6 @@ OSError: [Errno 12] Cannot allocate memory
 [18:39:20] part2 already done
 [18:39:20] extract part3 (C: free 107.5 GB)
 [part3] 500/2900 (35s, C: free 107.5 GB)
+[part3] 1000/2900 (66s, C: free 107.5 GB)
+[part3] 1500/2900 (96s, C: free 107.5 GB)
+[part3] 2000/2900 (137s, C: free 107.5 GB)

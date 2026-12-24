@@ -47,9 +47,9 @@ def prep(model, d, s_sel, need_h, keep_shown=False):
     pr = model.predictor
     O, A, P = d["obs"], d["act"], d["pose"]
     with torch.no_grad():
-        H = model.encoder(O).float()
-        tok = pr.emb.z(H) + pr.emb.a(A.long())            # pose-free tokens  [N,T,DM]
-        km = pr.mem_z(H)                                    # key input        [N,T,DM]
+        H = torch.cat([model.encoder(O[i:i + 100]).float() for i in range(0, O.shape[0], 100)])
+        tok = torch.cat([pr.emb.z(H[i:i + 500]) + pr.emb.a(A[i:i + 500].long()) for i in range(0, O.shape[0], 500)])
+        km = torch.cat([pr.mem_z(H[i:i + 500]) for i in range(0, O.shape[0], 500)])
         t = (s_sel - 1).clamp(min=0)
         hq = None
         if need_h:
@@ -156,6 +156,9 @@ def evaluate(fn, f, rows, bs=512):
 
 def main():
     global PP
+    # this diagnostic must never push the training runs or the data pipeline out of memory: be the first OOM victim
+    with open("/proc/self/oom_score_adj", "w") as f:
+        f.write("1000")
     ap = argparse.ArgumentParser()
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--steps", type=int, default=3000)

@@ -1,0 +1,14 @@
+# Reports (snapshot, refreshed 25 Dec 2026 00:11 IST)
+
+- **REPORT.md**: the full write-up.
+  - Part 1: grid study (decoder world model, 7 variants x 2 settings x 3 seeds).
+  - Part 2: JEPA-style and JEDI-like extension, including 2.6 diagnostics.
+  - Part 3: follow-ups (F-real, B-content, long history).
+  - Part 4: Memory Maze (in preparation).
+- **summary.md**: every results table (all variants, settings, horizons, categories).
+- **convergence.md**: the convergence check for every run.
+- **bcontent.md**: B without pose vs B, A, D, E (when available).
+- **figures/**: accuracy-by-horizon plots, example episodes, validation curves, JEDI spread.
+- **proposals/**: follow-up and rerun proposals and the Memory Maze plan with all decisions.
+
+Times are in IST. Copies of the files at the repository root and in results/; refresh with scripts/refresh_reports.sh.
