@@ -149,7 +149,18 @@ def evaluate_pool(j, img, meta, dev, bs=1024):
             "vec_mse": tot["vec_se"] / max(1, tot["vec_n"])}
 
 
-def train_judge(steps=20000, bs=256, out="runs_mm/judge", seed=0, eval_every=1000, dev=None):
+def plateaued(hist, window=5000, min_gain_per_1k=0.001):
+    """User rule (25 Dec): stop when validation tile accuracy on real frames gains less than 0.1 points per 1,000
+    steps over the last 5,000 steps. hist: list of (step, tile_acc), in order."""
+    if not hist or hist[-1][0] < window:
+        return False
+    d = dict(hist)
+    s = hist[-1][0]
+    return (s - window) in d and (d[s] - d[s - window]) < min_gain_per_1k * window / 1000
+
+
+def train_judge(steps=20000, bs=256, out="runs_mm/judge", seed=0, eval_every=1000, dev=None, plateau=False):
+    """plateau=True: train until `plateaued` (validation real frames only) or `steps` (the maximum)."""
     dev = dev or torch.device("cuda")
     man = ds.load_manifest()
     os.makedirs(out, exist_ok=True)
@@ -162,6 +173,7 @@ def train_judge(steps=20000, bs=256, out="runs_mm/judge", seed=0, eval_every=100
     rng = np.random.default_rng(seed)
     logf = open(os.path.join(out, "log.jsonl"), "a")
     t0 = time.time()
+    hist = []
     for step in range(steps):
         x, m = pool_batch(timg, tmeta, rng.choice(timg.shape[0], bs, replace=False), dev)
         with torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda"):
@@ -176,7 +188,13 @@ def train_judge(steps=20000, bs=256, out="runs_mm/judge", seed=0, eval_every=100
             j.train()
             logf.write(json.dumps({"step": step + 1, "loss": loss.item(), **lg, "val": v, "sec": time.time() - t0}) + "\n")
             logf.flush()
-    torch.save({"model": j.state_dict(), "steps": steps, "manifest": man["sha256"]}, os.path.join(out, "judge.pt"))
+            hist.append((step + 1, v["tile_acc"]))
+            if plateau and plateaued(hist):
+                break
+    done = step + 1
+    torch.save({"model": j.state_dict(), "steps": done, "manifest": man["sha256"], "plateau": plateau,
+                "plateau_reached": bool(plateau and plateaued(hist))}, os.path.join(out, "judge.pt"))
+    print(f"judge trained {done} steps; plateau reached: {bool(plateau and plateaued(hist))}", flush=True)
 
 
 def time_judge(steps=50, bs=256):
@@ -211,12 +229,14 @@ def main():
     ap.add_argument("--per_traj", type=int, default=64)
     ap.add_argument("--steps", type=int, default=20000)
     ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--out", default="runs_mm/judge")
+    ap.add_argument("--plateau", action="store_true", help="train to the plateau rule; --steps is the maximum")
     a = ap.parse_args()
     if a.cmd == "pool":
         man = ds.load_manifest()
         build_pool(a.split, man[a.split], a.per_traj, a.workers)
     elif a.cmd == "train":
-        train_judge(a.steps)
+        train_judge(a.steps, out=a.out, plateau=a.plateau)
     else:
         print(json.dumps(time_judge()))
 

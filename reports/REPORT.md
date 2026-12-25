@@ -1002,6 +1002,36 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
 - Estimated main runs on this GPU, one at a time: about 31 h per seed for A, B, C, D, E, G, Bc, about 93 h (3.9
   days) for 3 seeds, plus about 25 h for Bh x 3.
 
+### Approved by the user (25 Dec, evening, fourth message) and how it is implemented
+- Bh: the 4-chunk exact fix only while it is needed; unchunked once the candidate count fits (identical maths).
+  `pilot_mm/bh_chunks.py` measures Bh's full-recipe step at kept-candidate counts k with 1, 2 and 4 chunks (each in
+  its own process, after the sweep while the GPU is free) and records per chunk count the largest k whose peak
+  reserved VRAM stays within 6,600 MiB [my choice of budget: the timing test's out-of-memory errors came at 6.75-7.5
+  GB reserved; checkpointing + 2 chunks ran at 6.5 GB]. Training (`pilot_mm/train.py`, Bh only) uses the fewest
+  chunks whose limit covers the step's k; if a step still runs out of memory it is redone with twice the chunks
+  (same batch and draws; recorded in the run's bh_chunk_floor.json and the log). A 3-step Bh smoke run checks the path.
+- Main runs: option (c) with Bh seed 0 in the first pass. Order: A, B, D, B without pose, Bh, E, C, G (seed 0), then
+  seed 1, then seed 2, in the same order. One run at a time (no pair fits; see below). Arsh's GPUs are not planned.
+- Each run is evaluated on the test split right after it finishes (`pilot_mm/test_eval.py`, via
+  `pilot_mm/queue.py --post`): free-run and one-step metrics for all 1,000 test episodes and separately for the 299
+  seen-layout and 701 unseen-layout episodes; free-run cosine z-hat vs z for every variant; for E, B without pose and
+  Bh also the real-items-only free-run (E-real etc.). The judge used and its accuracy on real test-pool frames are
+  recorded with each result.
+- Pairs in parallel: none fits. With nothing running, PyTorch sees 7,126 MiB free; each process also needs its CUDA
+  context (about 0.5 GB; an A run shows 4.4 GB in nvidia-smi against 4.35 GB reserved inside PyTorch plus context).
+  Smallest pair, G + A: 3.1 + 4.35 GB reserved + 2 contexts, about 8.5 GB.
+- Judge: retrained to a plateau alongside the sweep (`pilot_mm/judge.py --plateau`): stop when tile accuracy on real
+  validation frames gains less than 0.1 points per 1,000 steps over the last 5,000 steps, at most 100k steps;
+  validation only. Then `pilot_mm/judge_compare.py` compares the 20k and the plateau judge on one-step decoded
+  validation frames (frames 501-1000 of all 500 validation trajectories) from the λ = 0 sweep run at 10k, and keeps
+  the higher (the 20k judge on a tie); if the plateau judge is better on real frames but worse on decoded ones, the
+  20k judge is kept and this is reported. The kept judge is used for the sweep evaluation and all test evaluations.
+- Every results table carries the judge's accuracy on real frames and on one-step decoded frames.
+- The judge was trained without any augmentation (no blur, no noise, no flips): clean real frames from the frame
+  pools, Adam 3e-4 constant, batch 256. Nothing added.
+- Chain: `scripts/mm_chain2.sh` took over from `scripts/mm_chain.sh` at 19:32 IST (the old controller was stopped;
+  the sweep runs it had started kept running).
+
 ### My choices (for approval; listed separately as requested)
 1. Pose input: agent_pos as sin/cos at periods 18, 9, 4.5, 2.25, 1.125, 0.5625 tiles, plus agent_dir (dx, dy) and
    its double angle; 28 features -> MLP (28 -> 192 -> 192). The grid used one embedding per row/column/heading;
@@ -1017,11 +1047,12 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
    sweep's image filter at 10k will use the same measure on all 500 validation trajectories at the snapshot.
 7. (Superseded by the user's GPU order: the grid stays paused from the timing test until the Memory Maze main runs
    end.)
-8. Parallel runs: as many as fit in 7.6 GB with a 10% margin on the timing test's peak reserved VRAM, at most 4.
+8. Parallel runs: as many as fit in 7.6 GB with a 10% margin on the timing test's peak reserved VRAM, at most 4
+   (in practice 1; see the pairs note above).
+9. Bh chunk budget: 6,600 MiB peak reserved (see above).
 
 ### Waiting for the user
-- Bh: which exact memory fix to adopt (if any) after the timing test, or run Bh unchanged on Arsh's GPUs.
-- My choices 1-8 above.
+- My choices 1-9 above.
 
 ## 4.5 Open
 - Data fallback if Drive keeps blocking: approved, see 3.4 (use the 11,600 extracted trajectories).

@@ -18,6 +18,16 @@ rows = [("one-step cosine z-hat vs z (reported, not in the rule)", "onestep_cos_
         ("judge free-run accuracy, seen tiles, h 1-100 (%)", "freerun_judge_tile_seen_1_100", 1, 100),
         ("free-run image MSE, h 1-100", "freerun_image_mse_1_100", 5, 1)]
 out = ["# Memory Maze lambda sweep (A seed 0, 500 validation trajectories)", ""]
+# judge accuracy next to every results table (user, 25 Dec)
+import os
+jc = "results/mm_judge_compare.json"
+if os.path.exists(jc):
+    J = json.load(open(jc)); k = J["kept"]; j = J["judges"][k]
+    out += [f"Judge used: the {k} judge ({j['steps']} steps; {j['path']}). Wall/free accuracy on visible tiles: "
+            f"real validation frames {100*j['real_frames']['tile_acc']:.1f}%; one-step decoded validation frames of the "
+            f"λ = 0 run at 10k {100*j['onestep_decoded_zhat']:.1f}% (decoded from z-hat), "
+            f"{100*j['onestep_decoded_real_z']:.1f}% (decoded from real z). Per-λ one-step decoded accuracy is in the "
+            "table below.", ""]
 for st in steps:
     ls = [l for l in lams if f"lam{l:g}@{st}" in R]
     out += [f"## At {st//1000}k", "", "| measure | " + " | ".join(f"λ = {l:g}" for l in ls) + " |", "|---|" + "---|" * len(ls)]

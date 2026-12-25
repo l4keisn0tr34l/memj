@@ -67,8 +67,9 @@ def time_variant(name, data, steps, warm=3, workers=4):
             b = to_dev(next(it), dev)
             torch.cuda.synchronize()
             t_data += (time.time() - td) if step >= warm else 0.0
-            if variant == "Bh":
-                model.predictor.k_train = b["act"].shape[1] if phase == "soft" else None
+            if variant == "Bh":   # Bh_soft: all candidates; Bh_k{K}: K kept (narrowing phase); Bh_hard: k = 8
+                model.predictor.k_train = (b["act"].shape[1] if phase == "soft" else
+                                           int(phase[1:]) if phase and phase.startswith("k") else None)
             t = time.time()
             opt.zero_grad(set_to_none=True)
             if chunks == 1 and not ckpt:
@@ -107,6 +108,7 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out", default="results/mm_timing.json")
     ap.add_argument("--one", default=None, help="internal: time one variant, print its json")
+    ap.add_argument("--no_loader", action="store_true", help="skip the loader throughput test")
     a = ap.parse_args()
     names = ds.available_train_names()[:400]
     data = ds.TrajData(names, "train", with_oracle=True)
@@ -115,7 +117,7 @@ def main():
         return
     free, total = torch.cuda.mem_get_info()
     out = {"gpu": torch.cuda.get_device_name(), "gpu_free_mib_at_start": free / 2 ** 20, "gpu_total_mib": total / 2 ** 20,
-           "loader": [loader_throughput(data, workers=w) for w in (2, 4, 6)], "runs": []}
+           "loader": [] if a.no_loader else [loader_throughput(data, workers=w) for w in (2, 4, 6)], "runs": []}
     print(json.dumps(out["loader"]), flush=True)
     for v in a.variants.split(","):
         p = subprocess.run([sys.executable, "-m", "pilot_mm.timing", "--one", v, "--steps", str(a.steps),

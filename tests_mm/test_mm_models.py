@@ -347,3 +347,18 @@ def test_freerun_real_only_memory(variant):
     assert any((sel[selv] >= 30).any() for sel, selv, _, _ in seen)    # normal mode does retrieve generated items
     with pytest.raises(AssertionError):
         freerun_eval(MMWorldModel("A").eval(), j, _FakeData(img, A, P), lab, [0], dev, t0s=(30,), horizon=5, real_only=True)
+
+
+def test_bh_chunks_rule():
+    from pilot_mm.train import bh_chunks, load_chunk_table
+    T = {1: 64, 2: 400, 4: 10 ** 9}
+    assert [bh_chunks(k, T) for k in (None, 8, 64, 65, 400, 401, 1001)] == [1, 1, 1, 2, 2, 4, 4]
+    assert bh_chunks(60, T, {2: 50}) == 2 and bh_chunks(None, T, {2: 50}) == 1     # out-of-memory floor, from k on
+    assert load_chunk_table("/nonexistent.json") == {1: 8, 4: 10 ** 9}              # no table: 4 chunks above k = 8
+
+
+def test_judge_plateau_rule():
+    from pilot_mm.judge import plateaued
+    rising = [(i * 1000, 0.85 + 0.002 * i) for i in range(1, 30)]                   # +0.2 points per 1k
+    flat = [(i * 1000, 0.85 + 0.0009 * i) for i in range(1, 30)]                   # +0.09 points per 1k
+    assert not plateaued(rising) and plateaued(flat) and not plateaued(flat[:4])

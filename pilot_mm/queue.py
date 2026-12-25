@@ -1,6 +1,7 @@
 """Memory Maze job queue: python -m pilot_mm.queue --jobs A:0,A:1,... --lm 0.1 --steps 50000 --parallel P --out runs_mm
 Runs pilot_mm.train jobs, at most P at once, in the given order; a failed job is retried twice (it resumes from its
-checkpoint); finished jobs (train_done.json) are skipped. Exit 1 if any job failed for good."""
+checkpoint); finished jobs (train_done.json) are skipped. With --post, the command runs after each job finishes (and
+for skipped finished jobs whose post marker is missing). Exit 1 if any job failed for good."""
 from __future__ import annotations
 
 import argparse
@@ -19,6 +20,8 @@ def main():
     ap.add_argument("--out", default="runs_mm")
     ap.add_argument("--logs", default="logs/runs_mm")
     ap.add_argument("--extra", default="")
+    ap.add_argument("--post", default="", help="command run after each finished job, {run} = its run directory "
+                    "(e.g. the test evaluation); one at a time, before the next job starts; one retry")
     a = ap.parse_args()
     os.makedirs(a.logs, exist_ok=True)
     jobs = [(v, int(s)) for v, s in (j.split(":") for j in a.jobs.split(","))]
@@ -26,6 +29,27 @@ def main():
     print(f"{len(pending)} jobs pending", flush=True)
     env = dict(os.environ, PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
     running, failed, retries = [], [], {}
+
+    def post(name):
+        if not a.post:
+            return
+        rdir = os.path.join(a.out, name)
+        mark = os.path.join(rdir, "post_done")
+        if os.path.exists(mark):
+            return
+        cmd = a.post.replace("{run}", rdir)
+        for attempt in (1, 2):
+            with open(os.path.join(a.logs, name + ".post.log"), "a") as lf:
+                rc = subprocess.run(cmd, shell=True, stdout=lf, stderr=subprocess.STDOUT, env=env).returncode
+            print(f"[{time.strftime('%H:%M:%S')}] post {name}: {'ok' if rc == 0 else f'FAILED rc={rc}'} (attempt {attempt})", flush=True)
+            if rc == 0:
+                open(mark, "w").close()
+                return
+        failed.append(name + " (post)")
+
+    for v, s in jobs:
+        if (v, s) not in pending:
+            post(f"mm_{v}_s{s}")
     while pending or running:
         while pending and len(running) < a.parallel:
             v, s = pending.pop(0)
@@ -52,6 +76,8 @@ def main():
                 else:
                     failed.append(name)
             print(f"[{time.strftime('%H:%M:%S')}] {status} {name} ({(time.time() - t0) / 60:.1f} min)", flush=True)
+            if rc == 0:
+                post(name)
         running = still
     print(f"all finished; failed: {failed}", flush=True)
     sys.exit(1 if failed else 0)

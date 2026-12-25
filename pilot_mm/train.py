@@ -204,6 +204,9 @@ def main(argv=None):
         torch.save(d, path + ".tmp")
         os.replace(path + ".tmp", path)
 
+    chunk_table = load_chunk_table() if args.variant == "Bh" else None
+    floor_path = os.path.join(rdir, "bh_chunk_floor.json")
+    chunk_floor = {int(c): s for c, s in json.load(open(floor_path)).items()} if os.path.exists(floor_path) else {}
     torch.cuda.reset_peak_memory_stats()
     t0 = time.time()
     t_prev, t_data = time.time(), 0.0
@@ -219,13 +222,38 @@ def main(argv=None):
             model.predictor.k_train = bh_k(step, args.steps, b["act"].shape[1], R)
         model.predictor.train_step = step
         rng = np.random.default_rng([args.seed, step, 11])          # targets / rollout starts: per step, resumable
-        with torch.autocast("cuda", dtype=torch.bfloat16):
-            loss, logs, H = compute_loss(model, b, rng, R, gen)
+        nch = bh_chunks(model.predictor.k_train, chunk_table, chunk_floor) if args.variant == "Bh" else 1
         opt.zero_grad(set_to_none=True)
-        loss.backward()
+        if nch == 1:
+            with torch.autocast("cuda", dtype=torch.bfloat16):
+                loss, logs, H = compute_loss(model, b, rng, R, gen)
+            loss.backward()
+        else:
+            # Bh only (user, 25 Dec): exact memory fix while the candidate count needs it; same loss and gradients
+            while True:
+                try:
+                    lv, logs = loss_backward_exact(model, b, rng, R, gen, chunks=nch)
+                    break
+                except (torch.cuda.OutOfMemoryError, RuntimeError) as e:
+                    if "out of memory" not in str(e).lower() or nch >= 8:
+                        raise
+                    opt.zero_grad(set_to_none=True)
+                    torch.cuda.empty_cache()
+                    nch *= 2                                         # more chunks: still exact; redo this step
+                    kk = model.predictor.k_train or 8
+                    chunk_floor[nch] = min(chunk_floor.get(nch, kk), kk)
+                    json.dump(chunk_floor, open(floor_path, "w"))
+                    rng = np.random.default_rng([args.seed, step, 11])
+                    print(f"step {step}: out of memory, now {nch} chunks", flush=True)
+            loss = torch.tensor(lv)
+            logs = dict(logs, chunks=nch)
+            H = None
         gn = torch.nn.utils.clip_grad_norm_(model.parameters(), R["grad_clip"])
         opt.step()
         if step % 100 == 0:
+            if H is None:
+                with torch.no_grad(), torch.autocast("cuda", dtype=torch.bfloat16):
+                    H = model.encoder(b["image"])
             zs, zr = collapse_stats(H.detach(), seed=step)
             n = 1 if step == start else 100
             log({"step": step, "loss": loss.item(), "grad_norm": gn.item(), "lr": opt.param_groups[0]["lr"],
@@ -253,11 +281,28 @@ def main(argv=None):
     print(f"{name}: training done")
 
 
-if __name__ == "__main__":
-    main()
-
 
 # ------------------------------------------------------------------ exact memory fixes (measurement only so far)
+CHUNK_TABLE = "results/mm_bh_chunks.json"
+
+
+def load_chunk_table(path=CHUNK_TABLE):
+    """{chunks: largest k_train measured to fit} from pilot_mm.bh_chunks (measured on this GPU). Missing file:
+    4 chunks whenever more than k = 8 candidates are kept (the timing test's fit for the widest soft phase)."""
+    if os.path.exists(path):
+        return {int(c): k for c, k in json.load(open(path))["max_k"].items()}
+    return {1: 8, 4: 10 ** 9}
+
+
+def bh_chunks(k_train, table, floor=None):
+    """Fewest chunks whose measured limit covers k_train (k_train None = hard phase, k = 8). The maths is identical
+    for any chunk count. `floor` ({chunks: k}) is written after an out-of-memory error in this run: from then on,
+    at least that many chunks whenever k_train >= k."""
+    k = 8 if k_train is None else k_train
+    c = next((c for c in sorted(table) if k <= table[c]), max(table))
+    return max([c] + [fc for fc, fk in (floor or {}).items() if k >= fk])
+
+
 def loss_backward_exact(model, b, rng, R, gen, chunks=1, ckpt=False):
     """Same loss and gradients as `compute_loss(...)[0].backward()` (window predictors), computed with less memory:
     - chunks: the 128 teacher-forced targets per trajectory and the 16 x B rollout rows are split into `chunks`
@@ -315,3 +360,7 @@ def loss_backward_exact(model, b, rng, R, gen, chunks=1, ckpt=False):
     H.backward(Hd.grad)
     loss = tot["loss_tf"] + tot["loss_ro"] + (lm * (tot["loss_lm_tf"] + tot["loss_lm_ro"]) if lm > 0 else 0.0)
     return loss, tot
+
+
+if __name__ == "__main__":
+    main()

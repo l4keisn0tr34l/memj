@@ -57,7 +57,8 @@ def freerun_eval(model, judge, data, lab, idx, dev, t0s=T0S, horizon=HORIZON, bs
         try:
             for s0 in t0s:
                 model.predictor.real_upto = s0 - 1
-                _freerun_core(model, judge, data, lab, idx, dev, (s0,), horizon, bs_traj, gen_seed + s0, tot)
+                # one t0 per pass, so len(t0s) times more trajectories per batch keeps the rows per pass the same
+                _freerun_core(model, judge, data, lab, idx, dev, (s0,), horizon, bs_traj * len(t0s), gen_seed + s0, tot)
         finally:
             model.predictor.real_upto = None
         return _finish(tot)
@@ -82,8 +83,8 @@ def _freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_
         img = torch.stack([it["image"] for it in items]).to(dev)
         A = torch.stack([it["act"] for it in items]).to(dev)
         P = torch.stack([it["pose"] for it in items]).to(dev)
-        with torch.autocast("cuda", dtype=torch.bfloat16):
-            Hreal = model.encoder(img).float()
+        with torch.autocast("cuda", dtype=torch.bfloat16):   # encoder in groups of 8 trajectories (memory)
+            Hreal = torch.cat([model.encoder(img[e:e + 8]).float() for e in range(0, img.shape[0], 8)])
         B, T = A.shape
         rows = torch.arange(B, device=dev).repeat_interleave(nt)            # row = (trajectory, t0)
         t0 = torch.tensor(list(t0s) * B, device=dev)
