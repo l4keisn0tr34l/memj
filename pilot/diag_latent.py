@@ -77,7 +77,7 @@ def main():
     out = {}
     for rdir in args.runs:
         m = json.load(open(os.path.join(rdir, "result.json")))["meta"]
-        model = WorldModel(m["arch"], m["variant"], W=m["recipe"]["W"], k=m["recipe"]["k"]).to(dev)
+        model = WorldModel(m["arch"], m["variant"], W=m["recipe"]["W"], k=m["recipe"]["k"], lm=m.get("lm")).to(dev)
         model.load_state_dict(torch.load(os.path.join(rdir, "ckpt_final.pt"), map_location=dev, weights_only=False)["model"])
         model.eval()
         gen = torch.Generator(device=dev).manual_seed(0)

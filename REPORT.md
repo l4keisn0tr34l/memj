@@ -711,6 +711,29 @@ the original proposal.)
   and tested on the CPU. The Memory Maze timing test then starts when the code is ready; if the rerun is still going,
   the test waits for the current batch to finish (at most about 1.5 h).
 
+**Decided by the user (25 Dec, afternoon):**
+- D-nopose: D stays the ceiling (it already receives retrieved items exactly as B without pose does). No D-real
+  patch, no pose-free runs. Note: D's free-run picks include about 21% generated items, so the real-only rows
+  (diagnostic only) are not like-for-like against D.
+- B-best = B-soft2hard, no new grid runs. B-util is closed; no further work on it.
+- Memory Maze extra variant approved: B-soft2hard without pose, 3 seeds, schedule scaled to 50k (soft for the first
+  20%, narrowed to 8 by 50%). Its soft phase over about 1,000 frames is timed in the timing test; if it does not fit
+  in VRAM, report before changing anything.
+- Priority: Memory Maze is the main deliverable. The latent-matching parts (z-hat head, LayerNorm without affine,
+  the loss) are one module shared by the grid and Memory Maze (`pilot/latent_match.py`). When the Memory Maze runs
+  are ready they take the GPU: the current grid batch finishes, the rerun pauses, and resumes afterwards.
+- Grid latent-matching rerun, λ sweep approved as proposed: λ in {0, 0.1, 1, 10} on A seed 0 (λ = 0 = LayerNorm,
+  no latent loss), full 15k schedule stopped at 10k; collapse checks as for Memory Maze (mean per-dimension std of z
+  and effective rank of z, reject below half of λ = 0's); image filter: reject if validation cross-entropy at 10k is
+  more than 5% above λ = 0's; selection at 10k on validation free-run accuracy (all in-map cells, 1-100); within
+  1 pp, the smaller λ; the winner resumes to 15k. Additions (user):
+  - for each λ, the z-hat vs z gap (cosine; decoder accuracy on real z vs on z-hat) at 5k and 10k;
+  - if no λ that passes the checks clearly shrinks the gap, stop and report before launching the 14 runs;
+  - selection uses the validation episodes (200, `revisit_val.npz`), never the test episodes; the gap is also
+    measured on validation episodes.
+- Rerun order: A and B (all seeds) first, then B-soft2hard, then B without pose, then D, so a paused rerun still
+  answers the main question.
+
 **Memory Maze data fallback (user, 25 Dec).** If Google Drive still blocks the remaining train parts when the Memory
 Maze timing test is due, the study uses the trajectories already extracted and checked (currently 11,600, parts
 0-3), the same 50k steps and the same 500 held-out validation trajectories. Downloads keep retrying in the

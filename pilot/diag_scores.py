@@ -65,7 +65,7 @@ def main():
     out = json.load(open(a.out)) if os.path.exists(a.out) else {}
     for rdir in a.runs:
         m = json.load(open(os.path.join(rdir, "result.json")))["meta"]
-        model = WorldModel(m["arch"], m["variant"], W=m["recipe"]["W"], k=m["recipe"]["k"]).to(dev)
+        model = WorldModel(m["arch"], m["variant"], W=m["recipe"]["W"], k=m["recipe"]["k"], lm=m.get("lm")).to(dev)
         model.load_state_dict(torch.load(os.path.join(rdir, "ckpt_final.pt"), map_location=dev, weights_only=False)["model"])
         model.eval()
         r = score_stats(model, test)

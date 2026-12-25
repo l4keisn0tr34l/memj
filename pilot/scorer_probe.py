@@ -191,7 +191,7 @@ def main():
     for rdir in a.runs:
         t0 = time.time()
         m = json.load(open(os.path.join(rdir, "result.json")))["meta"]
-        model = WorldModel(m["arch"], m["variant"], W=m["recipe"]["W"], k=m["recipe"]["k"])
+        model = WorldModel(m["arch"], m["variant"], W=m["recipe"]["W"], k=m["recipe"]["k"], lm=m.get("lm"))
         model.load_state_dict(torch.load(os.path.join(rdir, "ckpt_final.pt"), map_location=dev, weights_only=False)["model"])
         model.eval()
         need_h = any(x.startswith("h-") for x in designs)

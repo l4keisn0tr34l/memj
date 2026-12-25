@@ -15,6 +15,7 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
+from .latent_match import latent_match_loss
 from .models import DZ, Decoder, WorldModel, param_report
 
 # ---------------------------------------------------------------- shared recipe (same for all variants)
@@ -120,7 +121,10 @@ def compute_loss(model, batch, rng, R, gen):
         if model.variant in ("Bs", "Bu"):
             pred.rank_info = {}
         h_tf, info_tf = pred.features(H, A, P, t, OI, gen)
-    _, loss_tf = objective(model, h_tf, O[ar, t + 1], None if Ht is None else Ht[ar, t + 1])
+    z_tf, loss_tf = objective(model, h_tf, O[ar, t + 1], None if Ht is None else Ht[ar, t + 1])
+    lm_on = getattr(model, "lm", None) is not None          # latent matching (option 3): log the term even at lambda 0
+    lm_tf = latent_match_loss(z_tf, H[ar, t + 1]) if lm_on else None
+    lm_ro = []
     loss_rank = None
     util = None
     if model.variant == "Bu":
@@ -152,6 +156,8 @@ def compute_loss(model, batch, rng, R, gen):
             zhat, li = objective(model, h, O[rows, s + i + 1][:, None],
                                  None if Ht is None else Ht[rows, s + i + 1][:, None])
             losses.append(li)
+            if lm_on:
+                lm_ro.append(latent_match_loss(zhat, H[rows, s + i + 1][:, None]))
     else:
         Hr, Ar, Pr, OIr = H[rows], A[rows], P[rows], OI[rows]
         for i in range(L):
@@ -160,11 +166,18 @@ def compute_loss(model, batch, rng, R, gen):
             zhat, li = objective(model, h, O[rows, s + i + 1][:, None],
                                  None if Ht is None else Ht[rows, s + i + 1][:, None])
             losses.append(li)
+            if lm_on:
+                lm_ro.append(latent_match_loss(zhat, H[rows, s + i + 1][:, None]))
             Hr = Hr.clone()
             Hr[rr, s + i + 1] = zhat[:, 0].to(Hr.dtype)
     loss_ro = torch.stack(losses).mean()
     loss = loss_tf + loss_ro
     logs = {"loss_tf": loss_tf.item(), "loss_ro": loss_ro.item()}
+    if lm_on:
+        lm_ro_m = torch.stack(lm_ro).mean()
+        logs.update(loss_lm_tf=lm_tf.item(), loss_lm_ro=lm_ro_m.item())
+        if model.lm > 0:
+            loss = loss + model.lm * (lm_tf + lm_ro_m)
     if loss_rank is not None:
         loss = loss + R["rank_w"] * loss_rank
         logs["loss_rank"] = loss_rank.item()
@@ -354,7 +367,12 @@ def main():
     ap.add_argument("--eval_episodes", type=int, default=None, help="smoke test only: use a slice")
     ap.add_argument("--val_every", type=int, default=1000)
     ap.add_argument("--ckpt_every", type=int, default=2000)
+    ap.add_argument("--lm", type=float, default=None, help="latent-matching weight lambda (option 3); omit = original model")
+    ap.add_argument("--snap_at", default="", help="comma-separated steps: keep a model-only snapshot ckpt_step{N}.pt")
+    ap.add_argument("--stop_at", type=int, default=None,
+                    help="stop after this step with a resumable checkpoint (lambda sweep); same LR schedule as --steps")
     args = ap.parse_args()
+    snaps = {int(x) for x in args.snap_at.split(",") if x}
 
     R = dict(RECIPE)
     name = f"{args.arch}_{args.setting}_{args.variant}_s{args.seed}"
@@ -381,7 +399,7 @@ def main():
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
-    model = WorldModel(args.arch, args.variant, W=R["W"], k=R["k"]).to(dev)
+    model = WorldModel(args.arch, args.variant, W=R["W"], k=R["k"], lm=args.lm).to(dev)
     decay, no_decay = [], []
     for n_, p in model.named_parameters():
         if p.requires_grad:
@@ -457,11 +475,18 @@ def main():
             t_prev = time.time()
         if (step + 1) % args.val_every == 0 or step + 1 == args.steps:
             log({"step": step + 1, "val": val_loss(model, val, R)})
-        if (step + 1) % args.ckpt_every == 0 and step + 1 < args.steps:
+        if step + 1 in snaps:
+            torch.save({"model": model.state_dict(), "step": step + 1, "lm": args.lm}, os.path.join(rdir, f"ckpt_step{step + 1}.pt"))
+        stop_now = args.stop_at is not None and step + 1 == args.stop_at and step + 1 < args.steps
+        if ((step + 1) % args.ckpt_every == 0 or stop_now) and step + 1 < args.steps:
             torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "rng": rng.bit_generator.state,
                         "gen": gen.get_state(), "torch_rng": torch.get_rng_state(),
                         "cuda_rng": torch.cuda.get_rng_state(), "step": step + 1}, ckpt_latest)
             json.dump({"train_seconds": elapsed_prev + time.time() - t0}, open(os.path.join(rdir, "elapsed.json"), "w"))
+        if stop_now:
+            log({"stopped_at": step + 1})
+            json.dump({"step": step + 1}, open(os.path.join(rdir, "stopped.json"), "w"))
+            return
     if done_info is not None:
         train_seconds = done_info["train_seconds"]
         peak_train = done_info["peak_train"]
@@ -496,7 +521,7 @@ def main():
     eval_seconds = time.time() - t1
     res["meta"] = {
         "name": name, "arch": args.arch, "variant": args.variant, "setting": args.setting, "seed": args.seed,
-        "steps": args.steps, "recipe": R, "params": param_report(model),
+        "steps": args.steps, "recipe": R, "lm": args.lm, "params": param_report(model),
         "encoder_trainable_params": sum(p.numel() for p in model.encoder.parameters() if p.requires_grad),
         "encoder_change_l2": enc_abs, "encoder_change_rel": enc_rel,
         "train_seconds": train_seconds, "eval_seconds": eval_seconds,

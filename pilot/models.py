@@ -18,6 +18,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from .env import N, N_ACTIONS, N_TYPES, VIEW
+from .latent_match import LatentHead, latent_norm
 
 DZ = 128      # latent size
 DM = 192      # predictor width
@@ -34,7 +35,8 @@ class Encoder(nn.Module):
                                   nn.Conv2d(ch, ch, 3, padding=1), nn.GELU())
         self.fc = nn.Linear(ch * VIEW * VIEW, dz)
         # JEPA / JEDI: parameter-free LayerNorm keeps latents at unit scale (diffusion target scale)
-        self.out_norm = nn.LayerNorm(dz, elementwise_affine=False) if out_norm else nn.Identity()
+        # latent matching (option 3) uses the same parameter-free LayerNorm (shared module pilot/latent_match.py)
+        self.out_norm = latent_norm(dz) if out_norm else nn.Identity()
 
     def forward(self, obs):
         sh = obs.shape[:-2]
@@ -470,17 +472,20 @@ def build_predictor(variant, W=16, k=8):
 
 
 class WorldModel(nn.Module):
-    def __init__(self, arch="dec", variant="A", W=16, k=8, diff_steps=1000):
+    def __init__(self, arch="dec", variant="A", W=16, k=8, diff_steps=1000, lm=None):
+        """lm: latent-matching weight lambda (decoder arch only; grid rerun with option 3). None = original model
+        (no LayerNorm on z or z-hat, no latent loss); 0 = LayerNorm on both, no latent loss."""
         super().__init__()
         assert arch in ("dec", "jepa", "jedi")
-        self.arch, self.variant, self.W, self.k = arch, variant, W, k
-        self.encoder = Encoder(out_norm=arch != "dec")
+        assert lm is None or arch == "dec"
+        self.arch, self.variant, self.W, self.k, self.lm = arch, variant, W, k, lm
+        self.encoder = Encoder(out_norm=arch != "dec" or lm is not None)
         self.predictor = build_predictor(variant, W, k)
         if variant == "Bs":
             q, kf, mlp = BS_DESIGN.split("-")[0], ("nbr" if BS_DESIGN.endswith("nbr") else "mem"), "-lin" not in BS_DESIGN
             self.predictor.set_content_design(q, kf, mlp)
         if arch in ("dec", "jepa"):
-            self.head = nn.Linear(DM, DZ)
+            self.head = LatentHead(DM, DZ) if lm is not None else nn.Linear(DM, DZ)
         if arch == "dec":
             self.decoder = Decoder()
         else:

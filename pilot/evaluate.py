@@ -317,7 +317,7 @@ def main():
         res_path = os.path.join(rdir, "result.json")
         old = json.load(open(res_path))
         m = old["meta"]
-        model = WorldModel(m["arch"], m["variant"], W=m["recipe"]["W"], k=m["recipe"]["k"]).to(dev)
+        model = WorldModel(m["arch"], m["variant"], W=m["recipe"]["W"], k=m["recipe"]["k"], lm=m.get("lm")).to(dev)
         model.load_state_dict(torch.load(os.path.join(rdir, "ckpt_final.pt"), map_location=dev, weights_only=False)["model"])
         probe = None
         if m["arch"] != "dec":

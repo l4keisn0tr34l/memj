@@ -563,3 +563,73 @@ def test_joint_coverage_and_redundancy_match_brute_force():
         reds.append(sum(sims) / len(sims))
     assert abs(out["joint_coverage"] - sum(jcs) / rows) < 1e-5
     assert abs(out["redundancy_cos"] - sum(reds) / rows) < 1e-5
+
+
+# ---------------------------------------------------------------- latent matching (option 3; shared module)
+LM_VARIANTS = ["A", "B", "D", "Bc", "Bh"]
+
+
+@pytest.mark.parametrize("variant", LM_VARIANTS)
+def test_lm_loss_is_ce_plus_lambda_times_latent_term(variant):
+    """Same weights, lambda = 0 vs lambda = 1: the losses differ by exactly lambda x (logged latent terms)."""
+    d = make_data(n=4)
+    R = dict(RECIPE, batch_episodes=4, tf_targets=8, rollout_starts=2)
+    torch.manual_seed(0)
+    m0 = WorldModel("dec", variant, W=W, k=K, lm=0.0).to(DEV)
+    m1 = WorldModel("dec", variant, W=W, k=K, lm=1.0).to(DEV)
+    m1.load_state_dict(m0.state_dict())
+    out = []
+    for m in (m0, m1):
+        m.train()
+        if variant == "Bh":
+            m.predictor.k_train = 8
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            out.append(compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0)))
+    (l0, g0), (l1, g1) = out
+    assert g0["loss_tf"] == g1["loss_tf"] and g0["loss_ro"] == g1["loss_ro"]
+    assert abs((l1 - l0).item() - (g1["loss_lm_tf"] + g1["loss_lm_ro"])) < 1e-4
+    assert g1["loss_lm_tf"] > 0
+
+
+def test_lm_latents_are_layernormed_and_target_is_stopgrad():
+    from pilot.latent_match import latent_match_loss
+    torch.manual_seed(0)
+    m = WorldModel("dec", "A", W=W, k=K, lm=1.0).to(DEV)
+    d = make_data()
+    H = m.encoder(d["obs"])
+    assert torch.allclose(H.float().mean(-1), torch.zeros(N, T, device=DEV), atol=1e-4)
+    # LayerNorm's eps (1e-5) shrinks the variance slightly while the pre-norm scale is tiny (untrained encoder)
+    assert torch.allclose(H.float().var(-1, unbiased=False), torch.ones(N, T, device=DEV), atol=0.05)
+    t = torch.tensor([[20, 30, 40]] * N, device=DEV)
+    z, _, _ = m.predict(H, d["act"], d["pose"], t, d["oracle_idx"])
+    assert torch.allclose(z.float().var(-1, unbiased=False), torch.ones(N, 3, device=DEV), atol=0.05)
+    assert not any("norm" in n_ for n_, _ in m.named_parameters()), "LayerNorms must have no learnable scale/shift"
+    tgt = torch.randn(5, DZ, device=DEV, requires_grad=True)
+    zh = torch.randn(5, DZ, device=DEV, requires_grad=True)
+    latent_match_loss(zh, tgt).backward()
+    assert tgt.grad is None and zh.grad is not None
+
+
+def test_lm_encoder_trains():
+    """The encoder is never frozen: with latent matching it still receives gradient."""
+    torch.manual_seed(0)
+    m = WorldModel("dec", "B", W=W, k=K, lm=1.0).to(DEV)
+    m.train()
+    d = make_data(n=4)
+    R = dict(RECIPE, batch_episodes=4, tf_targets=8, rollout_starts=2)
+    with torch.autocast("cuda", dtype=torch.bfloat16):
+        loss, _ = compute_loss(m, d, np.random.default_rng(0), R, torch.Generator(device=DEV).manual_seed(0))
+    loss.backward()
+    g = sum(p.grad.abs().sum().item() for p in m.encoder.parameters() if p.grad is not None)
+    assert g > 0
+
+
+def test_original_model_unchanged_by_lm_option():
+    """lm=None is the original model: same parameter names and shapes, old checkpoints load strictly."""
+    import os
+    m = WorldModel("dec", "B", W=W, k=K)
+    assert m.lm is None and isinstance(m.head, torch.nn.Linear)
+    ck = "runs/dec_revisit_B_s0/ckpt_final.pt"
+    if os.path.exists(ck):
+        sd = torch.load(ck, map_location="cpu", weights_only=False)["model"]
+        m.load_state_dict(sd, strict=True)
