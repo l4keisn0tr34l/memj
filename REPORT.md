@@ -933,6 +933,15 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
 - Timing test: chained (`scripts/mm_timing_chain.sh`). logs/PAUSE_GRID set 16:23 IST; it starts when the three
   running grid A jobs finish. B-soft2hard's soft phase (all ~1,000 candidates) is timed first.
 
+- Timing test, first attempt (17:16 IST, failed after 23 s; log kept as logs/mm_timing_try1.log): B-soft2hard's soft
+  phase ran out of GPU memory on the full recipe (all ~1,000 candidates, 8 x 128 targets + rollouts). PyTorch raised
+  it as a generic CUDA driver error, which the timing script did not catch, so the other variants were not timed;
+  the chain then removed the grid pause and the B batch (seeds 0-2) started. PAUSE_GRID was set again at once; the
+  running B jobs were kept, as instructed. Fixed: each variant is timed in its own process, the driver error is
+  caught, and the chain keeps the grid paused if the test fails. Loader throughput was measured: 42 / 85 / 106
+  trajectories/s with 2 / 4 / 6 workers (8 needed per step). Second attempt after the B batch (about 19:15 IST),
+  with diagnostic Bh soft runs at half and a quarter of the targets to measure how far the full recipe is over.
+
 ### My choices (for approval; listed separately as requested)
 1. Pose input: agent_pos as sin/cos at periods 18, 9, 4.5, 2.25, 1.125, 0.5625 tiles, plus agent_dir (dx, dy) and
    its double angle; 28 features -> MLP (28 -> 192 -> 192). The grid used one embedding per row/column/heading;
