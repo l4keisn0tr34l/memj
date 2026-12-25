@@ -77,6 +77,11 @@ We also ran a "control" world where remembered squares are secretly changed afte
   - But on long imagined walks it scores 37%, below random real frames (42%) in every run. While imagining, it starts picking the model's own imagined frames instead of real ones (in one run half its picks), and those carry little real information.
   - Its preferences end up almost perfectly flat, so small changes during imagination flip what it picks.
   - Even when it is only allowed to pick real frames, it stays at random's level (41% against 42%) and well below fix 1 (48%).
+- **Fixing the "two languages" problem: test done, rerun running.** We added a training term that pulls the model's imagined code towards the code of the real frame, and tried four strengths on one run.
+  - The weakest non-zero strength (0.1) was the only one that didn't make the pictures worse, so it was chosen by the agreed rule.
+  - With it, during long imagined walks, the imagined codes are far closer to the real ones (similarity 0.53 against 0.08 before), and a frame read from its real code is now right 88% of the time (70% before).
+  - One side effect: codes of different frames are somewhat more alike than before, but well within our checks.
+  - All agreed conditions were met, so the rerun of all main versions (no memory, learned lookup, the "soft then hard" fix, lookup without position, perfect lookup; 3 runs each) started automatically at 16:08 IST. It should finish around 1:00 IST on 26 Dec, unless Memory Maze needs the GPU first.
 - **Long history.** A bigger maze (41 by 41) with a 1,000-step real walk before imagining. This is where looking at everything gets expensive and selective lookup could pay off. Moved to after Memory Maze (about 12 hours).
 - **Memory Maze**, a standard published benchmark (3D mazes seen from the agent's eyes, 1,000-step walks), so our results can be compared with other people's. We have:
   - downloaded the data and checked it;

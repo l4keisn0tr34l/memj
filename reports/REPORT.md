@@ -746,6 +746,37 @@ the original proposal.)
   (`results/diag_zhat_val_freerun.json`). The free-run cosine mixes two effects: the latent-space mismatch and
   ordinary prediction errors that grow with horizon. Decoder accuracies in condition (3) are one-step, as in 4.4.
 
+**λ sweep result (finished 25 Dec 16:07 IST; table: `results/lm_sweep_table.md`, raw: `results/lm_sweep.json`).**
+A seed 0, validation episodes. At 10k:
+
+| | λ = 0 | λ = 0.1 | λ = 1 | λ = 10 |
+|---|---|---|---|---|
+| free-run cosine z-hat vs z, h 1-100 (rule) | 0.077 | 0.528 | 0.680 | 0.592 |
+| one-step cosine (reported, not in the rule) | 0.690 | 0.935 | 0.940 | 0.933 |
+| decoder accuracy on real z (%) | 69.7 | 88.1 | 89.3 | 80.7 |
+| decoder accuracy on z-hat (%) | 92.7 | 92.7 | 91.1 | 78.4 |
+| gap between the two (pp) | 22.9 | 4.7 | 1.8 | 2.3 |
+| z std per dimension / effective rank | 0.96 / 82.8 | 0.74 / 82.2 | 0.71 / 82.8 | 0.78 / 66.9 |
+| validation CE (limit 0.2104) | 0.2004 | 0.2028 | 0.2515 | 0.5661 |
+| validation free-run, all in-map, 1-100 (%) | 23.5 | 24.8 | 22.1 | 26.2 |
+| validation free-run, memory cells, 1-100 (%) | 18.0 | 19.8 | 19.1 | 22.4 |
+
+- λ = 1 and λ = 10 fail the image filter (validation CE 26% and 182% above λ = 0's); λ = 1 also failed it at 5k.
+  λ = 0.1 passes both collapse checks and the image filter, and is selected (only passing λ > 0).
+- Launch rule at 10k, λ = 0.1 against λ = 0: free-run cosine +0.45 (≥ 0.1: yes); decoder accuracy on real z +18.4
+  points (≥ 5: yes); gap 22.9 → 4.7 pp (shrinks: yes). All four conditions held, so the 14 runs launched
+  automatically at 16:08 IST with λ = 0.1 (`logs/lm_main.log`). A seed 0 resumed from its 10k checkpoint (log shows
+  steps 10,400+ with the cosine schedule continuing), alongside A seeds 1-2.
+- Things to note, not used by any rule:
+  - Latents of different frames become more alike: cosine between z of different frames 0.07 (λ = 0) → 0.44
+    (λ = 0.1). The collapse checks still pass (std 0.74 vs 0.96; effective rank 82 vs 83). Relative to the
+    distance between frames, z-hat is still much closer to its own frame: L2(z-hat, z) / L2(different frames)
+    = 0.32 at λ = 0.1 against 0.57 at λ = 0.
+  - λ = 10, which fails the image filter, has the highest validation free-run accuracy (26.2%, memory 22.4%).
+  - The free-run gain of λ = 0.1 over λ = 0 on this one seed is small: +1.3 points (all), +1.8 (memory cells).
+  - The free-run cosine still falls with horizon (0.73 at 1-10, 0.47 at 51-100 for λ = 0.1); part of that is
+    ordinary prediction error.
+
 **Memory Maze data fallback (user, 25 Dec).** If Google Drive still blocks the remaining train parts when the Memory
 Maze timing test is due, the study uses the trajectories already extracted and checked (currently 11,600, parts
 0-3), the same 50k steps and the same 500 held-out validation trajectories. Downloads keep retrying in the
