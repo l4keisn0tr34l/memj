@@ -978,6 +978,19 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
   pose (3 seeds each); Bh is added once the user decides on the memory fix. Runs at once: as many as fit in 7.6 GB
   with 10% margin by the timing test's peak reserved VRAM (at most 4) [my choice of margin].
 
+### Approved by the user (25 Dec, evening, third message)
+- "All approved" (the reply on the seen/unseen counts, the launch rule as implemented, the chain order, and how the
+  old ~0.47 cosine was measured: one-step teacher-forced, so not comparable with the free-run 0.08; the grid launch
+  rule compared λ = 0.1 with λ = 0 on the same free-run measure).
+- Memory Maze addition: E, B without pose (Bc) and Bh (when it runs) are also evaluated with memory restricted to real
+  items (E-real, Bc-real, Bh-real), evaluation only, as on the grid. The success bar for the content-only variants
+  (Bc, Bh) is E-real, as on the grid. Implemented as `freerun_eval(..., real_only=True)` in `pilot_mm/evaluate.py`:
+  in each free-run from t0, retrieval candidates are j <= min(s-1-W, t0-1); each t0 is run separately because the
+  shared predictor's restriction is one step index (test: `test_freerun_real_only_memory`, every retrieved item is a
+  real step before its own t0; normal mode does retrieve generated items; refused for non-retrieval variants).
+- Free-run cosine between z-hat and z is reported for every variant in the main tables (already computed by the
+  free-run evaluation per horizon bin).
+
 ### My choices (for approval; listed separately as requested)
 1. Pose input: agent_pos as sin/cos at periods 18, 9, 4.5, 2.25, 1.125, 0.5625 tiles, plus agent_dir (dx, dy) and
    its double angle; 28 features -> MLP (28 -> 192 -> 192). The grid used one embedding per row/column/heading;
@@ -991,15 +1004,13 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
    pool uniformly. Ceiling pool on the eval trajectories uses steps 500-1000.
 6. Validation image MSE during training: 32 fixed validation trajectories every 1,000 steps (cheap curve); the
    sweep's image filter at 10k will use the same measure on all 500 validation trajectories at the snapshot.
-7. After the timing test the grid rerun resumes (PAUSE_GRID removed) until Memory Maze training is approved; it is
-   paused again before Memory Maze training starts.
+7. (Superseded by the user's GPU order: the grid stays paused from the timing test until the Memory Maze main runs
+   end.)
+8. Parallel runs: as many as fit in 7.6 GB with a 10% margin on the timing test's peak reserved VRAM, at most 4.
 
 ### Waiting for the user
-- Validation set: the agreed "last 500 of the 29k by sorted name" are all in train-part9, which Drive refuses.
-  Options sent: (a) last 500 of the 11,600 available (recommended); (b) wait for part 9; (c) 500 from the eval set.
-- Memory Maze launch rule (proposed): at 10k against lambda = 0, (1) selected lambda > 0 and passed the collapse
-  checks and the 5% image-MSE filter; (2) free-run cosine z-hat vs z up by >= 0.1; (3) judge accuracy on frames
-  decoded from real z up by >= 5 points and the gap to frames decoded from z-hat shrinks. Otherwise stop and report.
+- Bh: which exact memory fix to adopt (if any) after the timing test, or run Bh unchanged on Arsh's GPUs.
+- My choices 1-8 above.
 
 ## 4.5 Open
 - Data fallback if Drive keeps blocking: approved, see 3.4 (use the 11,600 extracted trajectories).

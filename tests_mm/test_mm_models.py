@@ -308,3 +308,42 @@ def test_mm_launch_rule():
     # (b): lambda = 0 selected and its gap <= 5 points -> launch
     d = decide(_sweep_res({l: dict(judge_acc_decoded_real_z=0.82) for l in (0, 0.01, 0.1, 1)}), 10000)
     assert d["selected"] == 0 and d["launch"] and d["launch_via"] == "b"
+
+
+@pytest.mark.parametrize("variant", ["E", "Bc", "Bh", "B"])
+def test_freerun_real_only_memory(variant):
+    """E-real etc. (evaluation only): with real_only, every retrieved item is a real step before its run's t0;
+    without it, generated items (>= t0) do get retrieved; other variants are refused."""
+    from pilot_mm.evaluate import freerun_eval
+    from pilot_mm.judge import Judge
+    torch.manual_seed(0)
+    T, t0s, hz = 90, (30, 40), 45
+    rng = np.random.default_rng(0)
+    img = torch.randint(0, 256, (1, T, 64, 64, 3), dtype=torch.uint8)
+    _, A, P, _ = _batch(1, T)
+    lab = {"vis": np.packbits(rng.random((1, T, 81)) < 0.2, axis=-1), "layout": rng.integers(0, 2, (1, 9, 9)).astype(np.uint8),
+           "targets_pos": rng.random((1, T, 3, 2)).astype(np.float32) * 9, "targets_vec": rng.random((1, T, 3, 2)).astype(np.float32)}
+    m, j = MMWorldModel(variant).eval(), Judge().eval()
+    pred, orig = m.predictor, m.predictor.select
+    seen = []
+
+    def rec(H, A_, P_, X, t, *a, **k):
+        sel, selv, bias = orig(H, A_, P_, X, t, *a, **k)
+        seen.append((sel.clone(), selv.clone(), t.clone(), pred.real_upto))
+        return sel, selv, bias
+    pred.select = rec
+    dev = torch.device("cpu")
+    freerun_eval(m, j, _FakeData(img, A, P), lab, [0], dev, t0s=t0s, horizon=hz, real_only=True)
+    assert pred.real_upto is None
+    ups = set()
+    for sel, selv, t, up in seen:
+        assert up in (t0 - 1 for t0 in t0s)
+        ups.add(up)
+        assert (sel[selv] <= up).all()
+        assert (sel[selv] <= (t - m.W)[..., None].expand_as(sel)[selv]).all()
+    assert ups == {t0 - 1 for t0 in t0s}
+    seen.clear()
+    freerun_eval(m, j, _FakeData(img, A, P), lab, [0], dev, t0s=(30,), horizon=hz)
+    assert any((sel[selv] >= 30).any() for sel, selv, _, _ in seen)    # normal mode does retrieve generated items
+    with pytest.raises(AssertionError):
+        freerun_eval(MMWorldModel("A").eval(), j, _FakeData(img, A, P), lab, [0], dev, t0s=(30,), horizon=5, real_only=True)

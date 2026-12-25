@@ -44,15 +44,37 @@ def _traj_targets(data, i, lab):
 
 
 @torch.no_grad()
-def freerun_eval(model, judge, data, lab, idx, dev, t0s=T0S, horizon=HORIZON, bs_traj=8, gen_seed=0):
+def freerun_eval(model, judge, data, lab, idx, dev, t0s=T0S, horizon=HORIZON, bs_traj=8, gen_seed=0, real_only=False):
     """data: TrajData (images, act, pose); lab: labels dict with vis, layout, targets_pos, targets_vec (same order);
-    idx: trajectory indices to evaluate. Returns a flat dict of metrics."""
+    idx: trajectory indices to evaluate. Returns a flat dict of metrics.
+
+    real_only (evaluation only, user 25 Dec; as E-real on the grid): retrieval candidates are restricted to real
+    steps before t0 (j <= t0-1), so memory never holds a generated item. Only for retrieval variants with a scorer
+    (B, Bc, Bh, E). Runs one t0 at a time, because the grid predictor's restriction is a single step index."""
+    if real_only:
+        assert model.variant in REAL_ONLY_VARIANTS, model.variant
+        tot = {}
+        try:
+            for s0 in t0s:
+                model.predictor.real_upto = s0 - 1
+                _freerun_core(model, judge, data, lab, idx, dev, (s0,), horizon, bs_traj, gen_seed + s0, tot)
+        finally:
+            model.predictor.real_upto = None
+        return _finish(tot)
+    assert getattr(model.predictor, "real_upto", None) is None
+    return _finish(_freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_seed, {}))
+
+
+REAL_ONLY_VARIANTS = ("B", "Bc", "Bh", "E")
+
+
+@torch.no_grad()
+def _freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_seed, tot):
     model.eval()
     pred = model.predictor
     W = model.W
     incremental = hasattr(pred, "full_pass")
     gen = torch.Generator(device=dev).manual_seed(gen_seed)
-    tot = {}
     nt = len(t0s)
     for a in range(0, len(idx), bs_traj):
         ids = idx[a:a + bs_traj]
@@ -124,7 +146,7 @@ def freerun_eval(model, judge, data, lab, idx, dev, t0s=T0S, horizon=HORIZON, bs
                     _acc_add(tot, f"vecmse_{hb}", se.sum(), obj[b_, s].sum())
                     _acc_add(tot, f"imgmse_{hb}", mse.sum(), R)
                     _acc_add(tot, f"cos_zhat_z_{hb}", cos.sum(), R)
-    return _finish(tot)
+    return tot
 
 
 @torch.no_grad()

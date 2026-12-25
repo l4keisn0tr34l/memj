@@ -86,7 +86,10 @@ We also ran a "control" world where remembered squares are secretly changed afte
 - **Memory Maze**, a standard published benchmark (3D mazes seen from the agent's eyes, 1,000-step walks), so our results can be compared with other people's. We have:
   - downloaded the data and checked it;
   - built and tested a tool that works out which maze tiles the agent can actually see at each moment;
-  - agreed on the design.
+  - agreed on the design;
+  - set up the order of work: speed test, then the frame checker, then a short test of the "stay close to the real thing" setting, then the main runs. The small-maze rerun waits until Memory Maze no longer needs the GPU.
+
+  Results will be shown separately for test mazes whose layout also appears in training (299 walks) and mazes never seen in training (701 walks). As in the small maze, the versions that look things up without knowing position are also tested with lookup limited to real moments only. The bar they have to beat is random lookup limited the same way.
 
   Training waits until the GPU is free. Note: Google Drive temporarily blocks further downloads after heavy use. We have 11,600 of the 29,000 training walks so far, and the rest download automatically as Google allows.
 
