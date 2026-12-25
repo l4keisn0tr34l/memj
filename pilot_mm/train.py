@@ -1,0 +1,257 @@
+"""Memory Maze world-model training (decoder architecture, image MSE, latent matching).
+
+python -m pilot_mm.train --variant A --seed 0 --steps 50000 --lm 0.1 --out runs_mm [--stop_at 10000 --snap_at 5000,10000]
+
+Recipe (approved, REPORT Part 4): batch 8 whole 1,001-frame trajectories; per trajectory 128 teacher-forced
+next-frame targets + 16 four-step rollouts (predicted z-hat fed back into the history); 1,536 decoded frames per
+step; AdamW 3e-4, warmup 1,000, cosine to 10%; bf16 autocast; grad clip 1. Latent matching (option 3):
+loss = image MSE (tf + rollout) + lm * (MSE(z-hat_tf, sg z) + mean over rollout steps), shared module
+pilot/latent_match.py; at lm = 0 the latent terms are logged but not added. B-soft2hard (Bh): soft over all
+candidates for the first 20% of steps, geometric narrowing to k = 8 by 50% (pilot.train.bh_k, unchanged).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import time
+
+import numpy as np
+import torch
+
+from .models import MMWorldModel, image_mse, param_report  # sets PILOT_N_AGE=25 before pilot.models
+from . import dataset as ds
+from pilot.latent_match import latent_match_loss
+from pilot.train import bh_k, lr_at
+
+RECIPE = dict(
+    batch_traj=8, tf_targets=128, rollout_starts=16, rollout_len=4,
+    lr=3e-4, betas=(0.9, 0.95), weight_decay=0.05, warmup=1000, min_lr_frac=0.1, grad_clip=1.0,
+    W=16, k=8, soft_end=0.2, hard_from=0.5,
+    val_traj=32,
+)
+
+
+def to_dev(b, dev):
+    return {k: (v.to(dev, non_blocking=True) if torch.is_tensor(v) else v) for k, v in b.items()}
+
+
+def collapse_stats(z, n=2048, seed=0):
+    """z [..., D] -> mean per-dimension std over frames, effective rank (exp entropy of normalised singular values)."""
+    z = z.reshape(-1, z.shape[-1]).float()
+    g = torch.Generator(device=z.device).manual_seed(seed)
+    z = z[torch.randperm(z.shape[0], generator=g, device=z.device)[:n]]
+    std = z.std(0).mean().item()
+    s = torch.linalg.svdvals(z - z.mean(0))
+    p = s / s.sum()
+    return std, float(torch.exp(-(p * torch.log(p.clamp(min=1e-12))).sum()))
+
+
+def compute_loss(model, b, rng, R, gen):
+    img, A, P = b["image"], b["act"], b["pose"]
+    OI = b.get("oracle")
+    B, T = A.shape
+    dev = A.device
+    H = model.encoder(img)                                                     # [B,T,DZ], LayerNorm-ed
+    ar = torch.arange(B, device=dev)[:, None]
+    pred = model.predictor
+    incremental = hasattr(pred, "full_pass")                                    # C, G
+    t = torch.from_numpy(rng.integers(0, T - 1, size=(B, R["tf_targets"]))).to(dev)
+    if incremental:
+        feats_all, cache = pred.full_pass(H, A, P)
+        h_tf = feats_all[ar, t]
+    else:
+        h_tf, _ = pred.features(H, A, P, t, OI, gen)
+    z_tf = model.head(h_tf)
+    loss_tf = image_mse(model.decoder(z_tf), img[ar, t + 1])
+    lm_tf = latent_match_loss(z_tf, H[ar, t + 1])
+    nR, L = R["rollout_starts"], R["rollout_len"]
+    s = torch.from_numpy(rng.integers(0, T - L, size=(B * nR,))).to(dev)
+    rows = torch.arange(B, device=dev).repeat_interleave(nR)
+    rr = torch.arange(B * nR, device=dev)
+    losses, lm_ro = [], []
+    if incremental:
+        state = pred.rollout_init(cache, rows, s)
+        zhat = None
+        for i in range(L):
+            if i == 0:
+                h = feats_all[rows, s][:, None]
+            else:
+                h = pred.rollout_step(state, zhat[:, 0], A[rows, s + i], P[rows, s + i], s + i)[:, None]
+            zhat = model.head(h)
+            losses.append(image_mse(model.decoder(zhat), img[rows, s + i + 1][:, None]))
+            lm_ro.append(latent_match_loss(zhat, H[rows, s + i + 1][:, None]))
+    else:
+        Hr, Ar, Pr = H[rows], A[rows], P[rows]
+        OIr = OI[rows] if OI is not None else None
+        for i in range(L):
+            ti = (s + i)[:, None]
+            h, _ = pred.features(Hr, Ar, Pr, ti, OIr, gen)
+            zhat = model.head(h)
+            losses.append(image_mse(model.decoder(zhat), img[rows, s + i + 1][:, None]))
+            lm_ro.append(latent_match_loss(zhat, H[rows, s + i + 1][:, None]))
+            Hr = Hr.clone()
+            Hr[rr, s + i + 1] = zhat[:, 0].to(Hr.dtype)
+    loss_ro = torch.stack(losses).mean()
+    lm_ro_m = torch.stack(lm_ro).mean()
+    loss = loss_tf + loss_ro
+    if model.lm > 0:
+        loss = loss + model.lm * (lm_tf + lm_ro_m)
+    logs = {"loss_tf": loss_tf.item(), "loss_ro": loss_ro.item(), "loss_lm_tf": lm_tf.item(), "loss_lm_ro": lm_ro_m.item()}
+    return loss, logs, H
+
+
+@torch.no_grad()
+def val_loss(model, val_batches, R, dev):
+    """Fixed validation batches (same trajectories, targets and rollout starts every time)."""
+    was = model.training
+    model.eval()
+    tot = {}
+    with torch.random.fork_rng(devices=[dev]):
+        torch.manual_seed(54321)
+        gen = torch.Generator(device=dev).manual_seed(12345)
+        rng = np.random.default_rng(12345)
+        for b in val_batches:
+            with torch.autocast("cuda", dtype=torch.bfloat16):
+                _, logs, H = compute_loss(model, to_dev(b, dev), rng, R, gen)
+            for k, v in logs.items():
+                tot[k] = tot.get(k, 0) + v / len(val_batches)
+    if was:
+        model.train()
+    return tot
+
+
+def run_name(variant, seed, lm):
+    return f"mm_{variant}_s{seed}"
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--variant", default="A")
+    ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--steps", type=int, required=True)
+    ap.add_argument("--lm", type=float, required=True)
+    ap.add_argument("--out", default="runs_mm")
+    ap.add_argument("--manifest", default=ds.MANIFEST)
+    ap.add_argument("--workers", type=int, default=4)
+    ap.add_argument("--val_every", type=int, default=1000)
+    ap.add_argument("--ckpt_every", type=int, default=500)
+    ap.add_argument("--snap_at", default="")
+    ap.add_argument("--stop_at", type=int, default=None)
+    ap.add_argument("--train_traj", type=int, default=None, help="smoke test only: use a slice")
+    args = ap.parse_args(argv)
+    snaps = {int(x) for x in args.snap_at.split(",") if x}
+    R = dict(RECIPE)
+    name = run_name(args.variant, args.seed, args.lm)
+    rdir = os.path.join(args.out, name)
+    os.makedirs(rdir, exist_ok=True)
+    if os.path.exists(os.path.join(rdir, "train_done.json")):
+        print(f"{name}: training already done")
+        return
+    dev = torch.device("cuda")
+    man = ds.load_manifest(args.manifest)
+    logf = open(os.path.join(rdir, "train_log.jsonl"), "a")
+
+    def log(d):
+        logf.write(json.dumps(d) + "\n")
+        logf.flush()
+
+    train_names = man["train"][:args.train_traj] if args.train_traj else man["train"]
+    with_oracle = args.variant == "D"
+    train = ds.TrajData(train_names, "train", with_oracle=with_oracle)
+    val = ds.TrajData(man["val"], "val", with_oracle=with_oracle)
+    vb = [ds.batch_indices(999, i, len(val), R["batch_traj"]) for i in range(R["val_traj"] // R["batch_traj"])]
+    val_batches = [torch.utils.data.default_collate([val[i] for i in idx]) for idx in vb]
+
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    model = MMWorldModel(args.variant, W=R["W"], k=R["k"], lm=args.lm).to(dev)
+    decay, no_decay = [], []
+    for p in model.parameters():
+        if p.requires_grad:
+            (no_decay if p.ndim < 2 else decay).append(p)
+    opt = torch.optim.AdamW([{"params": decay, "weight_decay": R["weight_decay"]},
+                             {"params": no_decay, "weight_decay": 0.0}], lr=R["lr"], betas=R["betas"])
+    gen = torch.Generator(device=dev).manual_seed(args.seed + 4242)
+    ckpt_latest = os.path.join(rdir, "ckpt_latest.pt")
+    start, elapsed_prev = 0, 0.0
+    if os.path.exists(ckpt_latest):
+        ck = torch.load(ckpt_latest, map_location=dev, weights_only=False)
+        assert ck["manifest"] == man["sha256"], "training list changed since this run started; refusing to resume"
+        assert ck["lm"] == args.lm and ck["variant"] == args.variant and ck["n_train"] == len(train)
+        model.load_state_dict(ck["model"])
+        opt.load_state_dict(ck["opt"])
+        gen.set_state(ck["gen"].cpu())
+        torch.set_rng_state(ck["torch_rng"].cpu())
+        torch.cuda.set_rng_state(ck["cuda_rng"].cpu())
+        start, elapsed_prev = ck["step"], ck["elapsed"]
+        log({"resumed_at": start})
+    else:
+        torch.save({"model": model.state_dict(), "step": 0}, os.path.join(rdir, "ckpt_init.pt"))
+    meta = {"name": name, "args": vars(args), "recipe": R, "params": param_report(model), "n_train": len(train),
+            "n_val": len(val), "manifest_sha256": man["sha256"], "val_rule": man["val_rule"], "lm": args.lm,
+            "variant": args.variant, "seed": args.seed, "torch": torch.__version__}
+    json.dump(meta, open(os.path.join(rdir, "meta.json"), "w"))
+    log({"meta": meta})
+
+    def save(step, path, full=True):
+        d = {"model": model.state_dict(), "step": step, "lm": args.lm, "variant": args.variant,
+             "manifest": man["sha256"], "n_train": len(train)}
+        if full:
+            d.update(opt=opt.state_dict(), gen=gen.get_state(), torch_rng=torch.get_rng_state(),
+                     cuda_rng=torch.cuda.get_rng_state(), elapsed=elapsed_prev + time.time() - t0)
+        torch.save(d, path + ".tmp")
+        os.replace(path + ".tmp", path)
+
+    torch.cuda.reset_peak_memory_stats()
+    t0 = time.time()
+    t_prev, t_data = time.time(), 0.0
+    model.train()
+    it = iter(ds.loader(train, args.seed, start, args.steps, R["batch_traj"], args.workers))
+    for step in range(start, args.steps):
+        td = time.time()
+        b = to_dev(next(it), dev)
+        t_data += time.time() - td
+        for g in opt.param_groups:
+            g["lr"] = lr_at(step, args.steps, R)
+        if args.variant == "Bh":
+            model.predictor.k_train = bh_k(step, args.steps, b["act"].shape[1], R)
+        model.predictor.train_step = step
+        rng = np.random.default_rng([args.seed, step, 11])          # targets / rollout starts: per step, resumable
+        with torch.autocast("cuda", dtype=torch.bfloat16):
+            loss, logs, H = compute_loss(model, b, rng, R, gen)
+        opt.zero_grad(set_to_none=True)
+        loss.backward()
+        gn = torch.nn.utils.clip_grad_norm_(model.parameters(), R["grad_clip"])
+        opt.step()
+        if step % 100 == 0:
+            zs, zr = collapse_stats(H.detach(), seed=step)
+            n = 1 if step == start else 100
+            log({"step": step, "loss": loss.item(), "grad_norm": gn.item(), "lr": opt.param_groups[0]["lr"],
+                 "sec_per_step": (time.time() - t_prev) / n, "data_wait_per_step": t_data / n,
+                 "z_std_per_dim": zs, "z_effective_rank": zr,
+                 "peak_vram_mib": torch.cuda.max_memory_allocated() / 2 ** 20,
+                 **({"k_train": model.predictor.k_train} if args.variant == "Bh" else {}), **logs})
+            t_prev, t_data = time.time(), 0.0
+        if (step + 1) % args.val_every == 0 or step + 1 == args.steps:
+            log({"step": step + 1, "val": val_loss(model, val_batches, R, dev)})
+        if step + 1 in snaps:
+            save(step + 1, os.path.join(rdir, f"ckpt_step{step + 1}.pt"), full=False)
+        stop_now = args.stop_at is not None and step + 1 == args.stop_at and step + 1 < args.steps
+        if ((step + 1) % args.ckpt_every == 0 or stop_now) and step + 1 < args.steps:
+            save(step + 1, ckpt_latest)
+        if stop_now:
+            log({"stopped_at": step + 1})
+            json.dump({"step": step + 1}, open(os.path.join(rdir, "stopped.json"), "w"))
+            return
+    save(args.steps, os.path.join(rdir, "ckpt_final.pt"))
+    json.dump({"train_seconds": elapsed_prev + time.time() - t0, "peak_vram_mib": torch.cuda.max_memory_allocated() / 2 ** 20},
+              open(os.path.join(rdir, "train_done.json"), "w"))
+    if os.path.exists(ckpt_latest):
+        os.remove(ckpt_latest)
+    print(f"{name}: training done")
+
+
+if __name__ == "__main__":
+    main()

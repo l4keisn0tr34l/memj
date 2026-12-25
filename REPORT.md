@@ -912,6 +912,50 @@ further apart than consecutive frames. The decoder (trained only on z-hat) reads
 (45% for G). So on the grid, free-run histories and B's memory mix two latent spaces (real z for the prefix,
 z-hat for generated steps); B's free-run query comes from z-hat tokens, its prefix keys from real z.
 
+## 4.5a Code status (25 Dec, written on the CPU while the grid rerun runs)
+- `pilot_mm/models.py`: DreamerV2 encoder (0.95M, trainable, LayerNorm without affine) and decoder (3.82M); the grid
+  predictors (pilot/models.py) used unchanged with three swapped parts: Memory Maze token embedding (256-d latent,
+  6 actions, continuous pose), mem_z 256 -> 192, 25 age buckets. pilot/ is not edited for Memory Maze.
+- `pilot_mm/train.py`: approved recipe (batch 8 whole trajectories, 128 teacher-forced targets + 16 four-step
+  rollouts each, AdamW 3e-4, warmup 1,000, cosine, bf16), latent matching via the shared `pilot/latent_match.py`,
+  B-soft2hard schedule via the grid's `bh_k` (soft for 20%, k = 8 from 50%). Resumable; z std per dimension and
+  effective rank logged every 100 steps.
+- `pilot_mm/dataset.py`: the training list is frozen in `data_mm/9x9/manifest.json` (sha256 stored in every
+  checkpoint; resume refuses a different list). The loader never lists the train folder.
+- `pilot_mm/oracle.py` + `pilot_mm/precompute.py`: categories and oracle sets as on the grid (greedy cover of the
+  target frame's memory tiles, most recent wins ties, filled to 8 by view overlap); precomputed for all 11,600
+  training and 1,000 evaluation trajectories (0.05 s each).
+- `pilot_mm/judge.py`: judge (1.53M parameters) and frame pools; `pilot_mm/evaluate.py`: free-run (five 100-step runs from t0 = 500-900, judge scores by seen-age / never-seen, horizon bins 1-10, 11-25, 26-50, 51-100; age bins 1-25, 26-100, 101-300, 301+ [my choice]) and one-step evaluation with the z-hat gap; `pilot_mm/timing.py`: timing test.
+- Tests: `tests_mm/test_mm_models.py` (run separately from tests/, since it sets 25 age buckets for the process), 30 pass (no future leakage for every variant; free-run predictions unchanged when real frames from t0 on are altered; Bc/Bh selections unchanged when
+  pose changes, B's change; D only uses candidates <= t-W; free-run oracle only real steps before t0; C/G incremental
+  = full recompute; loss = MSE + lambda x latent terms; stop-gradient target; encoder gets gradient; manifest frozen).
+- Drive type (checked from Windows): C: is a GIGABYTE NVMe SSD; the WSL disk and the data live there.
+- Timing test: chained (`scripts/mm_timing_chain.sh`). logs/PAUSE_GRID set 16:23 IST; it starts when the three
+  running grid A jobs finish. B-soft2hard's soft phase (all ~1,000 candidates) is timed first.
+
+### My choices (for approval; listed separately as requested)
+1. Pose input: agent_pos as sin/cos at periods 18, 9, 4.5, 2.25, 1.125, 0.5625 tiles, plus agent_dir (dx, dy) and
+   its double angle; 28 features -> MLP (28 -> 192 -> 192). The grid used one embedding per row/column/heading;
+   Memory Maze pose is continuous.
+2. Pixels: encoder input scaled to [-0.5, 0.5]; decoder output + 0.5; MSE against pixels in [0, 1] (choice 1 of 4.3).
+3. Batches and targets drawn from per-step seeds (seed, step): identical across variants, and a resumed run sees
+   exactly the batches of an uninterrupted one. 4 loader workers (throughput measured in the timing test).
+4. Free-run oracle (D): tiles to cover = tiles of the target frame seen in real data at a candidate step
+   (j <= min(s-1-W, t0-1)); no window exclusion, since the window holds generated frames; same greedy cover and fill.
+5. Judge frames: a pool of 64 frames per trajectory (steps uniform, fixed seed) written once; batches sample the
+   pool uniformly. Ceiling pool on the eval trajectories uses steps 500-1000.
+6. Validation image MSE during training: 32 fixed validation trajectories every 1,000 steps (cheap curve); the
+   sweep's image filter at 10k will use the same measure on all 500 validation trajectories at the snapshot.
+7. After the timing test the grid rerun resumes (PAUSE_GRID removed) until Memory Maze training is approved; it is
+   paused again before Memory Maze training starts.
+
+### Waiting for the user
+- Validation set: the agreed "last 500 of the 29k by sorted name" are all in train-part9, which Drive refuses.
+  Options sent: (a) last 500 of the 11,600 available (recommended); (b) wait for part 9; (c) 500 from the eval set.
+- Memory Maze launch rule (proposed): at 10k against lambda = 0, (1) selected lambda > 0 and passed the collapse
+  checks and the 5% image-MSE filter; (2) free-run cosine z-hat vs z up by >= 0.1; (3) judge accuracy on frames
+  decoded from real z up by >= 5 points and the gap to frames decoded from z-hat shrinks. Otherwise stop and report.
+
 ## 4.5 Open
 - Data fallback if Drive keeps blocking: approved, see 3.4 (use the 11,600 extracted trajectories).
 - Sweep details for the latent-matching weight (my proposal, pending): see the message of 2026-12-24 and

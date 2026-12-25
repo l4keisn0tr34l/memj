@@ -1,0 +1,7 @@
+[eval] eval_labels.npz: 1000 done (15s)
+[eval] wrote /home/aarnav/attjep/data_mm/9x9/oracle_eval.npz: 1000 trajectories
+[train] train_labels_part0.npz: 2900 done (41s)
+[train] train_labels_part1.npz: 2900 done (82s)
+[train] train_labels_part2.npz: 2900 done (123s)
+[train] train_labels_part3.npz: 2900 done (165s)
+[train] wrote /home/aarnav/attjep/data_mm/9x9/oracle_train.npz: 11600 trajectories
