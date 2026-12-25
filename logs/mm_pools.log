@@ -1,1 +1,16 @@
 {"split": "val", "frames": 32000, "seconds": 7}
+[pool eval] 1000/1000 (14s)
+{"split": "eval", "frames": 64000, "seconds": 16}
+[pool train] 1000/11100 (12s)
+[pool train] 2000/11100 (25s)
+[pool train] 3000/11100 (38s)
+[pool train] 4000/11100 (50s)
+[pool train] 5000/11100 (63s)
+[pool train] 6000/11100 (76s)
+[pool train] 7000/11100 (88s)
+[pool train] 8000/11100 (101s)
+[pool train] 9000/11100 (113s)
+[pool train] 10000/11100 (125s)
+[pool train] 11000/11100 (138s)
+{"split": "train", "frames": 710400, "seconds": 141}
+POOLS_DONE

@@ -959,6 +959,25 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
   training and 9 in validation (and 140 validation layouts in training). Episodes differ (start, objects, path);
   this is a property of the official dataset, not of our split.
 
+### Approved by the user (25 Dec, evening, second message)
+- Bh exact fixes and the splits: approved.
+- All Memory Maze test results are also reported separately for test episodes whose maze layout occurs in the
+  training split and those whose layout does not (evaluation only). Counted against the 11,100 training
+  trajectories: 299 seen-layout episodes (295 distinct layouts) and 701 unseen-layout episodes (687 distinct
+  layouts); a few layouts occur in more than one test episode. Lists: `data_mm/9x9/eval_layout_groups.json`.
+- Memory Maze launch rule (user's wording): launch the main runs automatically if the selected λ passes the collapse
+  checks and the 5% image-MSE filter, AND either (a) λ > 0 and the three conditions hold (free-run cosine z-hat vs z up
+  by >= 0.1; judge accuracy on frames decoded from real z up by >= 5 points; the gap between judge accuracy on frames
+  decoded from z-hat and from real z shrinks), or (b) the selected λ is 0 and, at λ = 0, that gap is already 5 points
+  or less. Otherwise stop and report. Either way, send the per-λ table. Implemented in `pilot_mm/lm_sweep.py`
+  (tested on four constructed cases).
+- GPU order: timing test -> judge -> Memory Maze λ sweep -> Memory Maze main runs. The grid rerun runs only when no
+  Memory Maze job is waiting. The sweep is A only and starts without waiting for the Bh decision.
+  Implemented as one chain, `scripts/mm_chain.sh` (logs/mm_chain.log); logs/PAUSE_GRID stays set until the main runs
+  end, and is removed whenever the chain stops. Main runs in the approved order A, B, D, then C, E, G, then B without
+  pose (3 seeds each); Bh is added once the user decides on the memory fix. Runs at once: as many as fit in 7.6 GB
+  with 10% margin by the timing test's peak reserved VRAM (at most 4) [my choice of margin].
+
 ### My choices (for approval; listed separately as requested)
 1. Pose input: agent_pos as sin/cos at periods 18, 9, 4.5, 2.25, 1.125, 0.5625 tiles, plus agent_dir (dx, dy) and
    its double angle; 28 features -> MLP (28 -> 192 -> 192). The grid used one embedding per row/column/heading;

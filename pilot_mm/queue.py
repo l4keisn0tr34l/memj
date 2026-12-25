@@ -1,0 +1,61 @@
+"""Memory Maze job queue: python -m pilot_mm.queue --jobs A:0,A:1,... --lm 0.1 --steps 50000 --parallel P --out runs_mm
+Runs pilot_mm.train jobs, at most P at once, in the given order; a failed job is retried twice (it resumes from its
+checkpoint); finished jobs (train_done.json) are skipped. Exit 1 if any job failed for good."""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--jobs", required=True)
+    ap.add_argument("--lm", required=True)
+    ap.add_argument("--steps", type=int, default=50000)
+    ap.add_argument("--parallel", type=int, default=1)
+    ap.add_argument("--out", default="runs_mm")
+    ap.add_argument("--logs", default="logs/runs_mm")
+    ap.add_argument("--extra", default="")
+    a = ap.parse_args()
+    os.makedirs(a.logs, exist_ok=True)
+    jobs = [(v, int(s)) for v, s in (j.split(":") for j in a.jobs.split(","))]
+    pending = [j for j in jobs if not os.path.exists(os.path.join(a.out, f"mm_{j[0]}_s{j[1]}", "train_done.json"))]
+    print(f"{len(pending)} jobs pending", flush=True)
+    env = dict(os.environ, PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
+    running, failed, retries = [], [], {}
+    while pending or running:
+        while pending and len(running) < a.parallel:
+            v, s = pending.pop(0)
+            name = f"mm_{v}_s{s}"
+            cmd = [sys.executable, "-m", "pilot_mm.train", "--variant", v, "--seed", str(s), "--steps", str(a.steps),
+                   "--lm", a.lm, "--out", a.out] + a.extra.split()
+            lf = open(os.path.join(a.logs, name + ".log"), "a")
+            running.append((subprocess.Popen(cmd, stdout=lf, stderr=subprocess.STDOUT, env=env), name, lf, time.time(), (v, s)))
+            print(f"[{time.strftime('%H:%M:%S')}] start {name}", flush=True)
+        time.sleep(15)
+        still = []
+        for p, name, lf, t0, job in running:
+            rc = p.poll()
+            if rc is None:
+                still.append((p, name, lf, t0, job))
+                continue
+            lf.close()
+            status = "done" if rc == 0 else f"FAILED rc={rc}"
+            if rc != 0:
+                retries[name] = retries.get(name, 0) + 1
+                if retries[name] <= 2:
+                    pending.append(job)
+                    status += f", re-queued (retry {retries[name]})"
+                else:
+                    failed.append(name)
+            print(f"[{time.strftime('%H:%M:%S')}] {status} {name} ({(time.time() - t0) / 60:.1f} min)", flush=True)
+        running = still
+    print(f"all finished; failed: {failed}", flush=True)
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

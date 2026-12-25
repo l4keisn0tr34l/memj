@@ -149,8 +149,8 @@ def evaluate_pool(j, img, meta, dev, bs=1024):
             "vec_mse": tot["vec_se"] / max(1, tot["vec_n"])}
 
 
-def train_judge(steps=20000, bs=256, out="runs_mm/judge", seed=0, eval_every=1000):
-    dev = torch.device("cuda")
+def train_judge(steps=20000, bs=256, out="runs_mm/judge", seed=0, eval_every=1000, dev=None):
+    dev = dev or torch.device("cuda")
     man = ds.load_manifest()
     os.makedirs(out, exist_ok=True)
     timg, tmeta, tnames = load_pool("train", dev)
@@ -164,14 +164,14 @@ def train_judge(steps=20000, bs=256, out="runs_mm/judge", seed=0, eval_every=100
     t0 = time.time()
     for step in range(steps):
         x, m = pool_batch(timg, tmeta, rng.choice(timg.shape[0], bs, replace=False), dev)
-        with torch.autocast("cuda", dtype=torch.bfloat16):
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda"):
             loss, lg = judge_loss(j, x, m["pose"], m["wall"], m["vis"], m["obj"], m["vec"])
         opt.zero_grad(set_to_none=True)
         loss.backward()
         opt.step()
         if (step + 1) % eval_every == 0:
             j.eval()
-            with torch.autocast("cuda", dtype=torch.bfloat16):
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda"):
                 v = evaluate_pool(j, vimg, vmeta, dev)
             j.train()
             logf.write(json.dumps({"step": step + 1, "loss": loss.item(), **lg, "val": v, "sec": time.time() - t0}) + "\n")

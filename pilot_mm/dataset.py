@@ -158,3 +158,23 @@ def loader(ds, seed, start, steps, b, workers=4):
     return torch.utils.data.DataLoader(ds, batch_sampler=StepSampler(seed, start, steps, len(ds), b),
                                        num_workers=workers, pin_memory=True, prefetch_factor=2 if workers else None,
                                        persistent_workers=False)
+
+
+def eval_layout_groups(man=None, root=ROOT):
+    """Test episodes split by whether their maze layout occurs in the TRAINING split (user, 25 Dec: report
+    unseen-layout and seen-layout test episodes separately; evaluation only). Returns {"seen": [names], "unseen": [...]}."""
+    man = man or load_manifest()
+    tr = set(man["train"])
+    seen_layouts = set()
+    for f in _label_files("train", root):
+        d = np.load(f)
+        for n, l in zip(d["names"], d["layout"]):
+            if n in tr:
+                seen_layouts.add(l.tobytes())
+    ev = np.load(os.path.join(root, "eval_labels.npz"))
+    out = {"seen": [], "unseen": []}
+    for n, l in zip(ev["names"], ev["layout"]):
+        out["seen" if l.tobytes() in seen_layouts else "unseen"].append(str(n))
+    out = {k: sorted(v) for k, v in out.items()}
+    out["n_distinct_layouts"] = {k: len({ev["layout"][list(ev["names"]).index(n)].tobytes() for n in out[k]}) for k in ("seen", "unseen")}
+    return out

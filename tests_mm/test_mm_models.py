@@ -285,3 +285,26 @@ def test_exact_memory_fixes_give_same_gradients(variant, chunks, ckpt):
             assert p2.grad is None or p2.grad.abs().max() == 0, n
             continue
         assert torch.allclose(p1.grad, p2.grad, atol=1e-6, rtol=1e-4), n
+
+
+def _sweep_res(overrides):
+    base = dict(z_std_per_dim=1.0, z_effective_rank=100, val_image_mse=0.010, freerun_judge_tile_acc_1_100=0.80,
+                freerun_cos_zhat_z_1_100=0.1, judge_acc_decoded_real_z=0.6, judge_acc_decoded_zhat=0.85)
+    return {f"lam{l:g}@10000": dict(base, **overrides.get(l, {}), **{"lambda": l}) for l in (0, 0.01, 0.1, 1)}
+
+
+def test_mm_launch_rule():
+    from pilot_mm.lm_sweep import decide
+    # (a): lambda = 0.1 selected, all three conditions hold
+    d = decide(_sweep_res({0.1: dict(freerun_judge_tile_acc_1_100=0.83, freerun_cos_zhat_z_1_100=0.5, judge_acc_decoded_real_z=0.8),
+                           1: dict(val_image_mse=0.02, freerun_judge_tile_acc_1_100=0.9)}), 10000)
+    assert d["selected"] == 0.1 and d["launch"] and d["launch_via"] == "a" and not d["lam1"]["passes"]
+    # (a) fails on the cosine condition
+    d = decide(_sweep_res({0.1: dict(freerun_judge_tile_acc_1_100=0.83, freerun_cos_zhat_z_1_100=0.15, judge_acc_decoded_real_z=0.8)}), 10000)
+    assert d["selected"] == 0.1 and not d["launch"]
+    # (b): lambda = 0 selected (others within 1 pp -> smaller), gap at lambda = 0 large -> no launch
+    d = decide(_sweep_res({}), 10000)
+    assert d["selected"] == 0 and not d["launch"]
+    # (b): lambda = 0 selected and its gap <= 5 points -> launch
+    d = decide(_sweep_res({l: dict(judge_acc_decoded_real_z=0.82) for l in (0, 0.01, 0.1, 1)}), 10000)
+    assert d["selected"] == 0 and d["launch"] and d["launch_via"] == "b"

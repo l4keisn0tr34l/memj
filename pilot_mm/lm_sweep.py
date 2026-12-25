@@ -6,9 +6,10 @@ Expects runs_mm_sweep/lam{lambda}/mm_A_s0/ckpt_step{N}.pt and runs_mm/judge/judg
 Rules (user, 2026-12-24, fifth round): collapse checks against lambda = 0 at the same step (mean per-dimension std of
 z, effective rank of z; reject below half of lambda = 0's); image filter: validation image MSE at 10k > 5% above
 lambda = 0's rejects; selection by judge free-run accuracy on the validation trajectories; within 1 pp the smaller
-lambda. Launch conditions (proposed to the user, mirroring the grid rule): selected lambda > 0 and passing; free-run
-cosine z-hat vs z up by >= 0.1; judge accuracy on frames decoded from real z up by >= 5 points and the gap to frames
-decoded from z-hat shrinks.
+lambda. Launch rule (user, 25 Dec): launch the main runs if the selected lambda passes the collapse checks and the 5%
+image-MSE filter AND either (a) lambda > 0 and: free-run cosine z-hat vs z up by >= 0.1, judge accuracy on frames
+decoded from real z up by >= 5 points, and the gap to frames decoded from z-hat shrinks; or (b) the selected lambda
+is 0 and at lambda = 0 the gap between judge accuracy on frames decoded from z-hat and from real z is <= 5 points.
 """
 from __future__ import annotations
 
@@ -48,7 +49,7 @@ def val_image_mse(model, data, dev, bs=8):
 @torch.no_grad()
 def z_collapse(model, data, dev, n_traj=16):
     zs = []
-    for i in range(n_traj):
+    for i in range(min(n_traj, len(data))):
         img = data[i]["image"][None].to(dev)
         with torch.autocast("cuda", dtype=torch.bfloat16):
             zs.append(model.encoder(img)[0].float())
@@ -96,15 +97,24 @@ def decide(res, last):
     sel = min(l for l in passing if acc[l] >= best - 0.01)
     r = res[f"lam{sel:g}@{last}"]
     gap = lambda x: abs(x["judge_acc_decoded_zhat"] - x["judge_acc_decoded_real_z"])
+    g0 = gap(base)
     cond = {
-        "selected lambda > 0 and passed the collapse and image checks": sel > 0,
-        "free-run cosine(z-hat, z) up by >= 0.1": r["freerun_cos_zhat_z_1_100"] - base["freerun_cos_zhat_z_1_100"] >= 0.1,
-        "judge accuracy on frames decoded from real z up by >= 5 points":
+        "selected lambda passed the collapse checks and the 5% image-MSE filter": True,   # selection is among passing
+        "(a) lambda > 0": sel > 0,
+        "(a) free-run cosine(z-hat, z) up by >= 0.1": r["freerun_cos_zhat_z_1_100"] - base["freerun_cos_zhat_z_1_100"] >= 0.1,
+        "(a) judge accuracy on frames decoded from real z up by >= 5 points":
             r["judge_acc_decoded_real_z"] - base["judge_acc_decoded_real_z"] >= 0.05,
-        "gap judge acc(decoded z-hat) - acc(decoded real z) shrinks": gap(r) < gap(base),
+        "(a) gap judge acc(decoded z-hat) - acc(decoded real z) shrinks": gap(r) < g0,
+        "(b) selected lambda is 0": sel == 0,
+        "(b) at lambda = 0 the gap is already <= 5 points": g0 <= 0.05,
     }
+    a_ok = all(v for k, v in cond.items() if k.startswith("(a)"))
+    b_ok = all(v for k, v in cond.items() if k.startswith("(b)"))
     dec.update(selected=sel, rule="best judge free-run accuracy (validation, all visible tiles, 1-100) at the last "
-               "step among passing; within 1 pp the smaller", launch_conditions=cond, launch=all(cond.values()))
+               "step among passing; within 1 pp the smaller", launch_conditions=cond,
+               launch_rule="user 25 Dec: selected lambda passes collapse + 5% image-MSE filter AND ((a) lambda > 0 and "
+               "the three conditions hold, or (b) selected lambda = 0 and the lambda = 0 gap is <= 5 points)",
+               launch_via="a" if a_ok else ("b" if b_ok else None), launch=a_ok or b_ok)
     return dec
 
 
