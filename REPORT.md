@@ -1032,6 +1032,23 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
 - Chain: `scripts/mm_chain2.sh` took over from `scripts/mm_chain.sh` at 19:32 IST (the old controller was stopped;
   the sweep runs it had started kept running).
 
+### Judge selection result (25 Dec, 20:22 IST; `results/mm_judge_compare.json`)
+- Plateau judge: stopped at 47k steps by the rule (validation real-frame tile accuracy 90.54% at 42k -> 91.01% at
+  47k, +0.47 points over 5k, just under the 0.5 threshold; it had gained +0.56 over 40k-45k, so the stop is close to
+  the threshold). Max 100k not reached.
+- Comparison on one-step decoded validation frames (frames 501-1000 of all 500 validation trajectories, λ = 0 sweep
+  run at 10k), wall/free accuracy on visible tiles:
+
+  | judge | real val frames | decoded from z-hat | decoded from real z | memory tiles, z-hat | memory tiles, real z |
+  |---|---|---|---|---|---|
+  | 20k | 87.0 | 85.7 | 84.6 | 78.8 | 79.7 |
+  | plateau (47k) | 91.0 | 88.3 | 86.3 | 77.9 | 79.3 |
+
+- Kept: the plateau judge (higher on decoded frames, and on real frames; no flag). Note for the user: on the memory
+  tiles of decoded frames (the category retrieval targets; 988 vs 10,773 in-window tile instances in a sample, so a
+  small category) the plateau judge is 0.9 points lower on z-hat frames and 0.4 lower on real-z frames. The
+  selection rule as worded uses all visible tiles; reported, not acted on.
+
 ### My choices (for approval; listed separately as requested)
 1. Pose input: agent_pos as sin/cos at periods 18, 9, 4.5, 2.25, 1.125, 0.5625 tiles, plus agent_dir (dx, dy) and
    its double angle; 28 features -> MLP (28 -> 192 -> 192). The grid used one embedding per row/column/heading;

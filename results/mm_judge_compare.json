@@ -1,0 +1,82 @@
+{
+ "judges": {
+  "20k": {
+   "path": "runs_mm/judge/judge.pt",
+   "steps": 20000,
+   "plateau_reached": null,
+   "real_frames": {
+    "tile_acc": 0.8702935982276359,
+    "obj_acc": 0.9489375,
+    "vec_mse": 1.253142895521941
+   },
+   "onestep_decoded_zhat": 0.8570753476081251,
+   "onestep_decoded_real_z": 0.8455630453545839,
+   "onestep": {
+    "tile_all_zhat": 0.8570753476081251,
+    "tile_inwin_zhat": 0.8639175165601787,
+    "tile_memory_zhat": 0.7882135075362093,
+    "tile_novel_zhat": 0.8673469387755102,
+    "imgmse_zhat": 0.0018370432674884795,
+    "tile_all_realz": 0.8455630453545839,
+    "tile_inwin_realz": 0.8503850264381977,
+    "tile_memory_realz": 0.7970272137487276,
+    "tile_novel_realz": 0.8673469387755102,
+    "imgmse_realz": 0.005245641690254211,
+    "cos_zhat_z": 0.6391064377441407,
+    "tile_all_zhat_n": 2706496.0,
+    "tile_inwin_zhat_n": 2461779.0,
+    "tile_memory_zhat_n": 244619.0,
+    "tile_novel_zhat_n": 98.0,
+    "imgmse_zhat_n": 250000.0,
+    "tile_all_realz_n": 2706496.0,
+    "tile_inwin_realz_n": 2461779.0,
+    "tile_memory_realz_n": 244619.0,
+    "tile_novel_realz_n": 98.0,
+    "imgmse_realz_n": 250000.0,
+    "cos_zhat_z_n": 250000.0
+   }
+  },
+  "plateau": {
+   "path": "runs_mm/judge_plateau/judge.pt",
+   "steps": 47000,
+   "plateau_reached": true,
+   "real_frames": {
+    "tile_acc": 0.9100882436827837,
+    "obj_acc": 0.95275,
+    "vec_mse": 1.2342788696289062
+   },
+   "onestep_decoded_zhat": 0.883213572087304,
+   "onestep_decoded_real_z": 0.8627162205301615,
+   "onestep": {
+    "tile_all_zhat": 0.883213572087304,
+    "tile_inwin_zhat": 0.8935351223647614,
+    "tile_memory_zhat": 0.7793384814752738,
+    "tile_novel_zhat": 0.8877551020408163,
+    "imgmse_zhat": 0.0018370432674884795,
+    "tile_all_realz": 0.8627162205301615,
+    "tile_inwin_realz": 0.8696759538528844,
+    "tile_memory_realz": 0.7926694165212024,
+    "tile_novel_realz": 0.8775510204081632,
+    "imgmse_realz": 0.005245641690254211,
+    "cos_zhat_z": 0.6391064377441407,
+    "tile_all_zhat_n": 2706496.0,
+    "tile_inwin_zhat_n": 2461779.0,
+    "tile_memory_zhat_n": 244619.0,
+    "tile_novel_zhat_n": 98.0,
+    "imgmse_zhat_n": 250000.0,
+    "tile_all_realz_n": 2706496.0,
+    "tile_inwin_realz_n": 2461779.0,
+    "tile_memory_realz_n": 244619.0,
+    "tile_novel_realz_n": 98.0,
+    "imgmse_realz_n": 250000.0,
+    "cos_zhat_z_n": 250000.0
+   }
+  }
+ },
+ "model": "runs_mm_sweep/lam0/mm_A_s0/ckpt_step10000.pt",
+ "val_trajectories": 500,
+ "onestep_targets": "frames 501-1000",
+ "kept": "plateau",
+ "flag_plateau_better_real_worse_decoded": false,
+ "rule": "keep the judge with higher wall/free accuracy on one-step decoded (z-hat) validation frames of the lambda = 0 sweep run; the 20k judge on a tie"
+}
