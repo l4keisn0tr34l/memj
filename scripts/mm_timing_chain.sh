@@ -16,6 +16,13 @@ nvidia-smi --query-gpu=memory.used,memory.total --format=csv >> $L
 if .venv/bin/python -m pilot_mm.timing --out results/mm_timing.json > logs/mm_timing.log 2>&1 \
    && .venv/bin/python -m pilot_mm.judge time > results/mm_judge_timing.json 2>> logs/mm_timing.log; then
   echo "[$(ts) IST] MM_TIMING_DONE" >> $L
+  # judge (approved design, REPORT 4.3 choices 2-3): needed before the sweep's 10k selection; trained once, frozen
+  while ! grep -qE "POOLS_DONE|POOL_FAILED" logs/mm_pools.log 2>/dev/null; do sleep 30; done
+  if grep -q POOLS_DONE logs/mm_pools.log && .venv/bin/python -m pilot_mm.judge train --steps 20000 > logs/mm_judge.log 2>&1; then
+    echo "[$(ts) IST] MM_JUDGE_DONE" >> $L
+  else
+    echo "[$(ts) IST] MM_JUDGE_FAILED (grid resumes anyway)" >> $L
+  fi
 else
   echo "[$(ts) IST] MM_TIMING_FAILED (grid stays paused)" >> $L
   exit 1

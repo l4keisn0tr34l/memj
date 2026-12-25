@@ -942,6 +942,23 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
   trajectories/s with 2 / 4 / 6 workers (8 needed per step). Second attempt after the B batch (about 19:15 IST),
   with diagnostic Bh soft runs at half and a quarter of the targets to measure how far the full recipe is over.
 
+### Approved by the user (25 Dec, evening)
+- B-soft2hard memory: only fixes that leave the training maths unchanged are acceptable: gradient checkpointing
+  and/or chunking the targets with gradients summed so the loss is identical. No reduction in candidates, targets,
+  soft-phase length, batch or model. The retry times full-recipe Bh with each exact fix (measurement only; nothing
+  adopted). If no exact fix makes it practical on 8 GB, Bh can run unchanged on Arsh's 48/80 GB GPUs.
+  Implemented as `pilot_mm.train.loss_backward_exact` (chunks of the 128 targets and of the rollout rows, each
+  part's share back-propagated, encoder gradient accumulated and passed back once; optional checkpointing of every
+  predictor call). Tested: same loss and gradients as the plain loss for Bh (soft phase), B and D, chunks 1/2/4,
+  with and without checkpointing (15 cases).
+- Validation: option (a), the last 500 of the 11,600 extracted trajectories by sorted name, excluded from
+  training (and from the judge). Frozen in `data_mm/9x9/manifest.json` (sha256 737281bd06f1...): 11,100 training,
+  500 validation (20220923T135156 to 20220923T140214), test = the official evaluation split (eval.zip, 1,000
+  trajectories, 20220920T134216 to 20220920T140330). No trajectory is in two splits (checked by name).
+  Noted: maze layouts repeat across the official splits: of the 982 distinct test layouts, 295 also occur in
+  training and 9 in validation (and 140 validation layouts in training). Episodes differ (start, objects, path);
+  this is a property of the official dataset, not of our split.
+
 ### My choices (for approval; listed separately as requested)
 1. Pose input: agent_pos as sin/cos at periods 18, 9, 4.5, 2.25, 1.125, 0.5625 tiles, plus agent_dir (dx, dy) and
    its double angle; 28 features -> MLP (28 -> 192 -> 192). The grid used one embedding per row/column/heading;

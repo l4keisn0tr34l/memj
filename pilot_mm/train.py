@@ -255,3 +255,63 @@ def main(argv=None):
 
 if __name__ == "__main__":
     main()
+
+
+# ------------------------------------------------------------------ exact memory fixes (measurement only so far)
+def loss_backward_exact(model, b, rng, R, gen, chunks=1, ckpt=False):
+    """Same loss and gradients as `compute_loss(...)[0].backward()` (window predictors), computed with less memory:
+    - chunks: the 128 teacher-forced targets per trajectory and the 16 x B rollout rows are split into `chunks`
+      equal parts; each part's share of the loss is back-propagated separately and the gradients add up to the
+      full gradient (the encoder runs once; its gradient is accumulated on a detached copy and passed back once);
+    - ckpt: activation (gradient) checkpointing of each predictor call (recomputed in the backward pass).
+    Targets and rollout starts are drawn from `rng` in the same order as compute_loss. Call under no autocast;
+    autocast (bf16) is applied inside. Returns (loss value, logs) like compute_loss."""
+    from torch.utils.checkpoint import checkpoint
+    img, A, P = b["image"], b["act"], b["pose"]
+    OI = b.get("oracle")
+    B, T = A.shape
+    dev = A.device
+    pred = model.predictor
+    assert not hasattr(pred, "full_pass"), "window predictors only"
+    ac = lambda: torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda")
+    with ac():
+        H = model.encoder(img)
+    Hd = H.detach().requires_grad_(True)
+    t = torch.from_numpy(rng.integers(0, T - 1, size=(B, R["tf_targets"]))).to(dev)
+    nR, L = R["rollout_starts"], R["rollout_len"]
+    s = torch.from_numpy(rng.integers(0, T - L, size=(B * nR,))).to(dev)
+    rows_all = torch.arange(B, device=dev).repeat_interleave(nR)
+    M, NR = t.shape[1], rows_all.shape[0]
+    assert M % chunks == 0 and NR % chunks == 0
+    feat = (lambda *a: checkpoint(lambda *x: pred.features(*x)[0], *a, use_reentrant=False)) if ckpt else (lambda *a: pred.features(*a)[0])
+    ar = torch.arange(B, device=dev)[:, None]
+    tot = {"loss_tf": 0.0, "loss_ro": 0.0, "loss_lm_tf": 0.0, "loss_lm_ro": 0.0}
+    lm = model.lm
+    for c in range(chunks):
+        with ac():
+            tc = t[:, c * M // chunks:(c + 1) * M // chunks]
+            h = feat(Hd, A, P, tc, OI, gen)
+            z = model.head(h)
+            l_tf = image_mse(model.decoder(z), img[ar, tc + 1])
+            lm_tf = latent_match_loss(z, Hd[ar, tc + 1])
+            sel = torch.arange(c * NR // chunks, (c + 1) * NR // chunks, device=dev)
+            rows, sc = rows_all[sel], s[sel]
+            rr = torch.arange(sel.shape[0], device=dev)
+            Hr, Ar, Pr = Hd[rows], A[rows], P[rows]
+            OIr = OI[rows] if OI is not None else None
+            lro, lmro = [], []
+            for i in range(L):
+                h = feat(Hr, Ar, Pr, (sc + i)[:, None], OIr, gen)
+                zh = model.head(h)
+                lro.append(image_mse(model.decoder(zh), img[rows, sc + i + 1][:, None]))
+                lmro.append(latent_match_loss(zh, Hd[rows, sc + i + 1][:, None]))
+                Hr = Hr.clone()
+                Hr[rr, sc + i + 1] = zh[:, 0].to(Hr.dtype)
+            l_ro, lm_ro = torch.stack(lro).mean(), torch.stack(lmro).mean()
+            part = (l_tf + (lm * lm_tf if lm > 0 else 0)) / chunks + (l_ro + (lm * lm_ro if lm > 0 else 0)) / chunks
+        part.backward()
+        for k, v in (("loss_tf", l_tf), ("loss_ro", l_ro), ("loss_lm_tf", lm_tf), ("loss_lm_ro", lm_ro)):
+            tot[k] += v.item() / chunks
+    H.backward(Hd.grad)
+    loss = tot["loss_tf"] + tot["loss_ro"] + (lm * (tot["loss_lm_tf"] + tot["loss_lm_ro"]) if lm > 0 else 0.0)
+    return loss, tot

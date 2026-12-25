@@ -3,8 +3,8 @@ data-loader throughput, and B-soft2hard's soft phase (attention over all ~1,000 
 
 python -m pilot_mm.timing [--variants Bh_soft,A,B,...] [--steps 20] [--out results/mm_timing.json]
 Each variant runs in its own process (an out-of-memory error in one cannot stop the others).
-Diagnostic entries "Bh_soft@f" run the soft phase with the per-trajectory targets and rollout starts scaled by f
-(memory extrapolation only; not a training setting).
+Entries "Bh_soft+ckpt", "+chunkN" (and combinations) time the full recipe with an exact memory fix
+(train.loss_backward_exact: same loss and gradients; measurement only, nothing adopted).
 Uses the first 400 available training trajectories (timing only; no manifest needed, nothing is saved but the json).
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ import torch
 
 from .models import MMWorldModel, param_report
 from . import dataset as ds
-from .train import RECIPE, compute_loss, to_dev
+from .train import RECIPE, compute_loss, loss_backward_exact, to_dev
 
 
 def loader_throughput(data, n_batches=40, workers=4):
@@ -33,7 +33,16 @@ def loader_throughput(data, n_batches=40, workers=4):
 
 
 def time_variant(name, data, steps, warm=3, workers=4):
-    frac = 1.0
+    frac, chunks, ckpt = 1.0, 1, False
+    if "+" in name:                                   # exact memory fixes (measurement only): +ckpt, +chunkN
+        name, *fx = name.split("+")
+        for f in fx:
+            if f == "ckpt":
+                ckpt = True
+            elif f.startswith("chunk"):
+                chunks = int(f[5:])
+            else:
+                raise ValueError(f)
     if "@" in name:
         name, f = name.split("@")
         frac = float(f)
@@ -49,7 +58,7 @@ def time_variant(name, data, steps, warm=3, workers=4):
     if frac != 1.0:
         R.update(tf_targets=max(1, round(R["tf_targets"] * frac)), rollout_starts=max(1, round(R["rollout_starts"] * frac)))
     it = iter(ds.loader(data, 0, 0, warm + steps, R["batch_traj"], workers))
-    res = {"variant": variant, "phase": phase, "frac": frac, "tf_targets": R["tf_targets"],
+    res = {"variant": variant, "phase": phase, "frac": frac, "chunks": chunks, "ckpt": ckpt, "tf_targets": R["tf_targets"],
            "rollout_starts": R["rollout_starts"], "params": param_report(model)}
     try:
         t_data, times = 0.0, []
@@ -61,17 +70,21 @@ def time_variant(name, data, steps, warm=3, workers=4):
             if variant == "Bh":
                 model.predictor.k_train = b["act"].shape[1] if phase == "soft" else None
             t = time.time()
-            with torch.autocast("cuda", dtype=torch.bfloat16):
-                loss, logs, _ = compute_loss(model, b, np.random.default_rng(step), R, gen)
             opt.zero_grad(set_to_none=True)
-            loss.backward()
+            if chunks == 1 and not ckpt:
+                with torch.autocast("cuda", dtype=torch.bfloat16):
+                    loss, logs, _ = compute_loss(model, b, np.random.default_rng(step), R, gen)
+                loss.backward()
+                loss = loss.item()
+            else:
+                loss, logs = loss_backward_exact(model, b, np.random.default_rng(step), R, gen, chunks=chunks, ckpt=ckpt)
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             opt.step()
             torch.cuda.synchronize()
             if step >= warm:
                 times.append(time.time() - t)
         res.update(ok=True, gpu_s_per_step=float(np.mean(times)), gpu_s_per_step_std=float(np.std(times)),
-                   data_wait_s_per_step=t_data / steps, loss=loss.item(),
+                   data_wait_s_per_step=t_data / steps, loss=float(loss),
                    peak_alloc_mib=torch.cuda.max_memory_allocated() / 2 ** 20,
                    peak_reserved_mib=torch.cuda.max_memory_reserved() / 2 ** 20)
     except (torch.cuda.OutOfMemoryError, RuntimeError) as e:
@@ -89,7 +102,7 @@ def main():
     import subprocess
     import sys
     ap = argparse.ArgumentParser()
-    ap.add_argument("--variants", default="Bh_soft,Bh_soft@0.5,Bh_soft@0.25,Bh_hard,A,B,C,D,E,G,Bc")
+    ap.add_argument("--variants", default="Bh_soft,Bh_soft+ckpt,Bh_soft+chunk2,Bh_soft+chunk4,Bh_soft+chunk8,Bh_soft+ckpt+chunk2,Bh_soft+ckpt+chunk4,Bh_hard,A,B,C,D,E,G,Bc")
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out", default="results/mm_timing.json")

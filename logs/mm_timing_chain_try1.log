@@ -1,0 +1,7 @@
+[16:23:25 IST] waiting for the running grid jobs to finish
+[17:16:56 IST] GPU free of grid jobs; timing test starts
+memory.used [MiB], memory.total [MiB]
+534 MiB, 8192 MiB
+[17:17:19 IST] MM_TIMING_FAILED
+[17:17:19 IST] PAUSE_GRID removed; grid rerun resumes
+[17:18:16 IST] waiting for the running grid jobs to finish

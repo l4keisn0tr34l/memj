@@ -258,3 +258,30 @@ def test_freerun_never_reads_real_frames_from_t0(variant):
         if k.startswith(("tile_", "obj_", "vecmse_")) and not np.isnan(r1[k]):
             assert r1[k] == r2[k], k
     assert r1["imgmse_h1_100"] != r2["imgmse_h1_100"]       # the real frames did change
+
+
+@pytest.mark.parametrize("chunks,ckpt", [(1, False), (2, False), (4, False), (1, True), (2, True)])
+@pytest.mark.parametrize("variant", ["Bh", "B", "D"])
+def test_exact_memory_fixes_give_same_gradients(variant, chunks, ckpt):
+    from pilot_mm.train import loss_backward_exact
+    R = dict(RECIPE, tf_targets=8, rollout_starts=2, rollout_len=3)
+    B, T = 2, 60
+    torch.manual_seed(0)
+    _, A, P, OI = _batch(B, T)
+    b = {"image": torch.randint(0, 256, (B, T, 64, 64, 3), dtype=torch.uint8), "act": A, "pose": P, "oracle": OI}
+    m1 = MMWorldModel(variant, lm=0.1)
+    m2 = MMWorldModel(variant, lm=0.1)
+    m2.load_state_dict(m1.state_dict())
+    if variant == "Bh":
+        m1.predictor.k_train = m2.predictor.k_train = T
+    l1, g1, _ = compute_loss(m1, b, np.random.default_rng(5), R, None)
+    l1.backward()
+    l2, g2 = loss_backward_exact(m2, b, np.random.default_rng(5), R, None, chunks=chunks, ckpt=ckpt)
+    assert abs(l1.item() - l2) < 1e-5
+    for k in g1:
+        assert abs(g1[k] - g2[k]) < 1e-5, k
+    for (n, p1), p2 in zip(m1.named_parameters(), m2.parameters()):
+        if p1.grad is None:
+            assert p2.grad is None or p2.grad.abs().max() == 0, n
+            continue
+        assert torch.allclose(p1.grad, p2.grad, atol=1e-6, rtol=1e-4), n
