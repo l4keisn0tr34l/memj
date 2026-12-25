@@ -5,8 +5,8 @@ Retrieval measures come from result_cov.json (re-evaluation with joint coverage 
 accuracies) when it exists, else result.json. E-real = E's checkpoints evaluated on real (prefix) items only.
 
 Success criterion (user, 25 Dec): a fix helps only if it beats E-real on free-run memory accuracy (1-100) in all
-3 seeds by more than the seed spread. Seed spread = the larger of the two variants' std over seeds; seeds are
-paired (same seed number = same data order and initialisation seed).
+3 seeds by more than the seed spread. Seed spread = the std of the 3 per-seed paired differences X - E-real
+(user, 25 Dec; same seed number = same data order and initialisation seed).
 Gap closed: (X - E-real) / (Bs - E-real) and (X - E-real) / (D - E-real), on seed means.
 
 Usage: .venv/bin/python scripts/retrieval_report.py > results/retrieval_nopose.md
@@ -112,8 +112,8 @@ print("## success criterion against E-real and gap closed\n")
 er = np.array([mem(r) for r in R["Ereal"]])
 for x in [v for v in ("Bs",) + FIXES if v in have]:
     xv = np.array([mem(r) for r in R[x]])
-    spread = max(xv.std(), er.std())
     d = xv - er
+    spread = d.std()
     ok = bool((d > spread).all())
     line = (f"- {NAMES[x]}: X − E-real per seed {', '.join(f'{100*z:+.1f}' for z in d)} pp; seed spread "
             f"{100*spread:.2f} pp; beats E-real in all 3 seeds by more than the spread: **{'yes' if ok else 'no'}**")
@@ -124,3 +124,21 @@ for x in [v for v in ("Bs",) + FIXES if v in have]:
             gaps.append(f"gap closed toward {NAMES[ref]}: {(xv.mean() - er.mean()) / den:+.2f}")
     print(line + ("; " + "; ".join(gaps) if gaps else ""))
 print()
+
+# real-only re-evaluation (user, 25 Dec): free-running memory restricted to real (prefix) items, like E-real
+RR = {v: [_load(os.path.join(SRC[v], f"dec_revisit_{v}_s{s}", "result_real.json")) for s in range(3)] for v in ("Bs",) + FIXES}
+RR = {v: rs for v, rs in RR.items() if all(rs)}
+if RR:
+    print("## real-only memory in free-running (evaluation only; same checkpoints)\n")
+    print("| variant | memory 1-100, normal | memory 1-100, real only | joint coverage, real only | vs E-real per seed (pp) | spread | beats E-real |\n|---|---|---|---|---|---|---|")
+    for v, rs in RR.items():
+        xv = np.array([mem(r) for r in rs]); d = xv - er
+        print(f"| {NAMES[v]} | {pct([mem(r) for r in R[v]])} | {pct(list(xv))} | "
+              f"{pct([r['free_running']['retrieval']['1-100']['joint_coverage'] for r in rs])} | "
+              f"{', '.join(f'{100*z:+.1f}' for z in d)} | {100*d.std():.2f} | {'yes' if (d > d.std()).all() else 'no'} |")
+    if "Bu" in RR and "Bh" in RR:
+        d = [100 * (mem(a) - mem(b)) for a, b in zip(RR["Bu"], RR["Bh"])]
+        print("\n- B-util (real only) − B-soft2hard (real only): " + ", ".join(f"{z:+.1f}" for z in d))
+        d = [100 * (mem(a) - mem(b)) for a, b in zip(RR["Bu"], R["Bh"])]
+        print("- B-util (real only) − B-soft2hard (normal): " + ", ".join(f"{z:+.1f}" for z in d))
+    print()

@@ -1,0 +1,20 @@
+[14:21:46 IST] real-only re-eval start
+re-evaluated runs_followup/dec_revisit_Bs_s0 in 22s
+re-evaluated runs_followup/dec_revisit_Bh_s0 in 23s
+done runs_followup/dec_revisit_Bh_s0
+done runs_followup/dec_revisit_Bs_s0
+re-evaluated runs_followup/dec_revisit_Bu_s0 in 27s
+done runs_followup/dec_revisit_Bu_s0
+re-evaluated runs_followup/dec_revisit_Bs_s1 in 23s
+re-evaluated runs_followup/dec_revisit_Bh_s1 in 22s
+done runs_followup/dec_revisit_Bh_s1
+done runs_followup/dec_revisit_Bs_s1
+re-evaluated runs_followup/dec_revisit_Bu_s1 in 23s
+done runs_followup/dec_revisit_Bu_s1
+re-evaluated runs_followup/dec_revisit_Bs_s2 in 24s
+re-evaluated runs_followup/dec_revisit_Bh_s2 in 25s
+done runs_followup/dec_revisit_Bs_s2
+done runs_followup/dec_revisit_Bh_s2
+re-evaluated runs_followup/dec_revisit_Bu_s2 in 21s
+done runs_followup/dec_revisit_Bu_s2
+[14:23:09 IST] real-only re-eval done

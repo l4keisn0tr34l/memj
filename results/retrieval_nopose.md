@@ -102,7 +102,18 @@
 
 ## success criterion against E-real and gap closed
 
-- Bs (supervised, diagnostic): X − E-real per seed +2.5, +7.5, +0.8 pp; seed spread 2.36 pp; beats E-real in all 3 seeds by more than the spread: **no**; gap closed toward D oracle: +0.19
-- B-util: X − E-real per seed -1.3, -2.1, -10.7 pp; seed spread 4.07 pp; beats E-real in all 3 seeds by more than the spread: **no**; gap closed toward Bs (supervised, diagnostic): -1.31; gap closed toward D oracle: -0.25
-- B-soft2hard: X − E-real per seed +6.3, +6.7, +2.5 pp; seed spread 1.69 pp; beats E-real in all 3 seeds by more than the spread: **yes**; gap closed toward Bs (supervised, diagnostic): +1.44; gap closed toward D oracle: +0.27
+- Bs (supervised, diagnostic): X − E-real per seed +2.5, +7.5, +0.8 pp; seed spread 2.82 pp; beats E-real in all 3 seeds by more than the spread: **no**; gap closed toward D oracle: +0.19
+- B-util: X − E-real per seed -1.3, -2.1, -10.7 pp; seed spread 4.23 pp; beats E-real in all 3 seeds by more than the spread: **no**; gap closed toward Bs (supervised, diagnostic): -1.31; gap closed toward D oracle: -0.25
+- B-soft2hard: X − E-real per seed +6.3, +6.7, +2.5 pp; seed spread 1.90 pp; beats E-real in all 3 seeds by more than the spread: **yes**; gap closed toward Bs (supervised, diagnostic): +1.44; gap closed toward D oracle: +0.27
+
+## real-only memory in free-running (evaluation only; same checkpoints)
+
+| variant | memory 1-100, normal | memory 1-100, real only | joint coverage, real only | vs E-real per seed (pp) | spread | beats E-real |
+|---|---|---|---|---|---|---|
+| Bs (supervised, diagnostic) | 45.6 ± 2.4 | 47.0 ± 2.0 | 64.9 ± 3.7 | +3.7, +8.4, +2.9 | 2.44 | yes |
+| B-util | 37.3 ± 4.1 | 40.5 ± 2.2 | 58.2 ± 2.5 | +0.9, -0.9, -4.4 | 2.19 | no |
+| B-soft2hard | 47.2 ± 1.7 | 47.7 ± 1.9 | 66.3 ± 2.3 | +6.8, +7.6, +2.8 | 2.11 | yes |
+
+- B-util (real only) − B-soft2hard (real only): -5.9, -8.6, -7.1
+- B-util (real only) − B-soft2hard (normal): -5.3, -7.7, -6.9
 

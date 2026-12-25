@@ -602,13 +602,9 @@ Speed while sharing: B-soft2hard read 2.1 s/step over its first 200 steps but ra
   as Bs does (0.32-0.37), because useful steps tend to show the same region. E picks dissimilar ones (0.12-0.19).
   Joint coverage separates the variants; redundancy does not.
 
-**Decisions of mine on the criterion, for approval:**
-- "Seed spread" = the larger of the two variants' standard deviation over the 3 seeds (population std), compared
-  with each per-seed paired difference X − E-real (same seed number = same data order and initialisation).
-  Population std over 3 seeds runs low. An alternative is the std of the 3 paired differences themselves; for Bs
-  that is 2.8 pp instead of 2.4 pp, and the verdict is the same.
-- The gap toward Bs, (X − E-real) / (Bs − E-real), divides by only 3.6 pp, which is itself noisy (+0.8 to +7.5 per
-  seed). I will report it, but the ratio toward D is the more stable of the two.
+**Seed spread (decided by the user, 25 Dec):** the std of the 3 per-seed paired differences X − E-real. Under it
+Bs (normal evaluation) has a spread of 2.8 pp and fails (seed 2: +0.8). The gap toward D stays the main figure; the
+ratio toward Bs divides by only 3.6 pp and is reported but not relied on.
 
 **B-soft2hard results (3 seeds, revisit; done 25 Dec 08:15 IST).** Schedule verified in every seed's log: all 300
 candidates kept to step 3,000, then a geometric decline to 8 by step 7,500, then hard top-8; no NaN. Real speed was
@@ -623,9 +619,8 @@ came from an unrepresentative 2.1 s/step reading over the first 200 steps). Memo
 | E-real | 42.0 ± 0.5 | 56.6 ± 0.2 | 18.8 / 54.2 | 18.5 / 54.8 |
 | D | 60.8 ± 0.4 | 65.5 ± 0.1 | 70.2 / 100 | 70.2 / 100 |
 
-- Success criterion: free-run B-soft2hard − E-real = +6.3 / +6.7 / +2.5 pp per seed. Seed spread is 1.7 pp under my
-  definition (larger std of the two variants), or 1.9 pp under the alternative (std of the paired differences).
-  Every seed is above either. **B-soft2hard helps by the criterion.**
+- Success criterion: free-run B-soft2hard − E-real = +6.3 / +6.7 / +2.5 pp per seed. Seed spread (std of the paired differences) is 1.9 pp;
+  every seed is above it. **B-soft2hard helps by the criterion.**
 - Gap closed from E-real: 27% of the way to D; 144% of the way to Bs (it beats the supervised run on average,
   +3.8 / -0.7 / +1.7 pp per seed, so the Bs ratio exceeds 1 and says little).
 - Against B without pose: +12.0 / +13.4 / +7.9 pp free-run. Against B with pose: -12.2 / -13.1 / -16.9 pp. Most of
@@ -659,6 +654,8 @@ came from an unrepresentative 2.1 s/step reading over the first 200 steps). Memo
   supervised run (67%, 85%), and teacher-forced accuracy +1.3 pp over E-real.
 - It fails in free-running. Joint coverage drops from 82% to 56%, and the picks shift to generated latents: share
   real 75% / 89% / 48% (other learned variants 90-99%). The worst seed (48% real) is the worst on accuracy (-10.7 pp).
+  Restricting its memory to real items (below) recovers only part of the loss, so generated picks explain part of
+  the failure, not all of it.
 - Its scores are almost exactly flat: score std across candidates 0.23 (supervised run 1.56; B-soft2hard 0.9-2.1),
   entropy 0.995. The KL to soft utility targets compresses the scores. My hypothesis (not tested): with margins this
   small, the shift from real to generated latents during free-running easily reorders the candidates. Utilities are
@@ -666,7 +663,42 @@ came from an unrepresentative 2.1 s/step reading over the first 200 steps). Memo
 - Diversity follow-up: not proposed. The rule was "ranks well but low joint coverage". B-util's teacher-forced joint
   coverage is high (82%), and its free-run problem is the shift to generated latents, not redundant picks.
 
+**Real-only re-evaluation (user, 25 Dec; evaluation only, same checkpoints; `result_real.json`).** Free-running
+memory candidates restricted to real (prefix) items, as for E-real and F-real. Teacher-forced results are unchanged
+(verified identical). Memory cells, free-running 1-100:
+
+| | normal | real only | joint coverage, real only | vs E-real per seed (pp) | spread | beats E-real |
+|---|---|---|---|---|---|---|
+| Bs | 45.6 ± 2.4 | 47.0 ± 2.0 | 64.9 | +3.7 / +8.4 / +2.9 | 2.4 | yes |
+| B-util | 37.3 ± 4.1 | 40.5 ± 2.2 | 58.2 | +0.9 / -0.9 / -4.4 | 2.2 | no |
+| B-soft2hard | 47.2 ± 1.7 | 47.7 ± 1.9 | 66.3 | +6.8 / +7.6 / +2.8 | 2.1 | yes |
+
+- B-util-real does not beat B-soft2hard: -5.9 / -8.6 / -7.1 pp against B-soft2hard-real, -5.3 / -7.7 / -6.9 pp
+  against B-soft2hard as normally evaluated.
+- Real-only helps B-util most (+1.2 to +6.3 pp), Bs less (+1.0 to +2.1), B-soft2hard least (+0.3 to +0.9).
+- Even among real items, B-util's free-run picks cover less (55-60%) than B-soft2hard's (63-69%), although its
+  teacher-forced coverage is higher (82% against 74%). Its ranking degrades with generated queries more than
+  B-soft2hard's does.
+- Bs passes the criterion when restricted to real items; under normal evaluation it fails.
+- Gap toward D for these rows is secondary: D itself picks about 21% generated items in free-running, so the
+  comparison is not like-for-like (see D-real below).
+
+**D-nopose (user, 25 Dec): checked against the code; it is identical to D.**
+- In every retrieval variant, a retrieved item reaches the predictor as mem_z(z_j) + pose_embedding(pose_j) +
+  age_embedding(t − j) (`pilot/models.py` line 292). Window tokens are z + action + pose (line 151). The pose is the
+  true pose, also in free-running.
+- B without pose removes pose only from the scorer's query and keys (lines 231-235). Its retrieved items and window
+  carry pose exactly as in B and D.
+- The oracle branch (lines 221-225) has no query or keys. "Oracle selection, delivered as B without pose receives
+  them" is therefore D, on the same code path. Training it would reproduce D's runs.
+- Both D and B without pose always deliver 8 items: D fills its greedy cover up to 8 by view overlap
+  (`pilot/env.py`). B without pose weights its items by log-softmax of the scores, but these are nearly uniform
+  (entropy 0.995), so the delivery is effectively the same as D's bias 0.
+
 **Proposed, awaiting approval (25 Dec, about 08:45 IST):**
+(User reply, 25 Dec: B-best and the Memory Maze extra variant are held until the real-only results and the
+D-nopose question are in; the grid latent-matching rerun moves to now, with B-soft2hard added. The text below is
+the original proposal.)
 - B-best: the approved plan defines it as "the helpful variants combined". Only B-soft2hard helps, so B-best is
   B-soft2hard itself, with no new grid runs (saves the 2-3 h budgeted).
 - Memory Maze additions: "B-best and the single best fix, without pose" are then the same variant, so one extra
