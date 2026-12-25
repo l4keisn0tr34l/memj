@@ -110,5 +110,13 @@
   "mean_top1_prob": 0.00749982101842761,
   "mean_n_candidates": 231.5,
   "uniform_top1_prob": 0.004388582892715931
+ },
+ "dec_revisit_Bu_s2": {
+  "entropy_all_candidates_normalised": 0.9947952032089233,
+  "entropy_selected_k_normalised": 0.9990884065628052,
+  "score_std_across_candidates": 0.22736936807632446,
+  "mean_top1_prob": 0.007663239724934101,
+  "mean_n_candidates": 231.5,
+  "uniform_top1_prob": 0.004388582892715931
  }
 }

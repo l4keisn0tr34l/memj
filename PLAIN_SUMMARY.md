@@ -72,7 +72,10 @@ We also ran a "control" world where remembered squares are secretly changed afte
   - On long imagined walks: 47% against random real frames' 42%, better in every run (+6, +7 and +3 points), more than the run-to-run variation. By our agreed test, this fix helps.
   - It even matches the supervised check (47% against 46%), without being told the answer. Its picks hold up better during imagination.
   - It closes about a quarter of the gap to perfect lookup. Lookup with position (61%) is still far ahead.
-- **Fix 2, learning from how much each moment helps:** two of three runs done; the third finishes about 09:00 on 25 December, India time.
+- **Fix 2, learning from how much each moment helps: done, all three runs. It does not work.**
+  - During training the picker does learn which past moments help: the 8 it picks become several times more useful than 8 random ones.
+  - But on long imagined walks it scores 37%, below random real frames (42%) in every run. While imagining, it starts picking the model's own imagined frames instead of real ones (in one run half its picks), and those carry little real information.
+  - Its preferences end up almost perfectly flat, so small changes during imagination flip what it picks.
 - **Long history.** A bigger maze (41 by 41) with a 1,000-step real walk before imagining. This is where looking at everything gets expensive and selective lookup could pay off. Moved to after Memory Maze (about 12 hours).
 - **Memory Maze**, a standard published benchmark (3D mazes seen from the agent's eyes, 1,000-step walks), so our results can be compared with other people's. We have:
   - downloaded the data and checked it;

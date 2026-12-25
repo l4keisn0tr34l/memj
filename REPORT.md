@@ -571,7 +571,7 @@ Results: `results/scorer_probe_s{0,1,2}.json`.
 **VRAM layout used for B-soft2hard and B-util (started 25 Dec 03:45 IST).** Two lanes, one seed at a time in each:
 B-soft2hard seed 0, 1, 2 in turn, and B-util seed 0, 1, 2 in turn. With both soft phase and B-util running, the GPU
 holds 7.0 of 8.2 GB (7.9 GB while the capped re-evaluation also ran). Batch, model and schedule are unchanged.
-Measured speed while sharing: B-soft2hard 2.1 s/step in its soft phase, B-util 0.63 s/step. Both lanes finished far sooner than this estimate (see the results below).
+Speed while sharing: B-soft2hard read 2.1 s/step over its first 200 steps but ran at 0.53 s/step for the rest of its soft phase; B-util 0.63 s/step. Both lanes finished far sooner than this estimate (see the results below).
 
 **Bs results (supervised diagnostic; 3 seeds, revisit; done 25 Dec 03:45 IST).** Full tables:
 `results/retrieval_nopose.md` (`scripts/retrieval_report.py`). Memory cells, horizons 1-100, mean ± std over seeds:
@@ -638,6 +638,46 @@ came from an unrepresentative 2.1 s/step reading over the first 200 steps). Memo
 - Scores stay nearly flat after the hard switch (entropy over all candidates 0.84-0.94, top-1 probability
   0.02-0.05), as with Bs: the early soft phase fixes the order, not the peakedness.
 - Redundancy 0.34-0.36, the same range as B with pose and D.
+
+**B-util results (3 seeds, revisit; done 25 Dec 08:22 IST).** Loss finite throughout; utility loss on from step
+2,000 in every seed. Memory cells, horizons 1-100:
+
+| | free-run | teacher-forced | free-run: covering precision / joint coverage / share real | teacher-forced: covering precision / joint coverage |
+|---|---|---|---|---|
+| B without pose | 36.1 ± 1.0 | 56.2 ± 0.1 | 19.9 / 41.4 / 98.7 | 14.6 / 31.1 |
+| B-util | 37.3 ± 4.1 | 57.9 ± 0.5 | 37.0 / 56.3 / 70.7 | 57.3 / 82.1 |
+| B-soft2hard | 47.2 ± 1.7 | 58.3 ± 0.8 | 41.1 / 66.7 / 96.0 | 45.9 / 74.1 |
+| E-real | 42.0 ± 0.5 | 56.6 ± 0.2 | 18.8 / 54.2 / 100 | 18.5 / 54.8 |
+
+- Success criterion: free-run B-util − E-real = -1.3 / -2.1 / -10.7 pp. **B-util does not help**; it is below E-real
+  in every seed. Gap closed toward D: -25%.
+- Utility over training (`figures/butil_utility_over_training.png`): memories do become more useful as training goes
+  on. Mean utility over the 16 candidates rises from about 0.001 to 0.004-0.005 nats per cell. The scorer's top 8
+  pull away from the 8 random candidates: 0.006-0.009 against 0.0015 over the last third of training. The share of
+  targets whose temperature hit the floor falls from about 55% (steps 2k-5k) to 7-11% (last third).
+- So the utility signal works in teacher-forced mode: covering precision 57%, joint coverage 82%, close to the
+  supervised run (67%, 85%), and teacher-forced accuracy +1.3 pp over E-real.
+- It fails in free-running. Joint coverage drops from 82% to 56%, and the picks shift to generated latents: share
+  real 75% / 89% / 48% (other learned variants 90-99%). The worst seed (48% real) is the worst on accuracy (-10.7 pp).
+- Its scores are almost exactly flat: score std across candidates 0.23 (supervised run 1.56; B-soft2hard 0.9-2.1),
+  entropy 0.995. The KL to soft utility targets compresses the scores. My hypothesis (not tested): with margins this
+  small, the shift from real to generated latents during free-running easily reorders the candidates. Utilities are
+  only ever computed on real histories, so nothing trains the scorer on generated keys.
+- Diversity follow-up: not proposed. The rule was "ranks well but low joint coverage". B-util's teacher-forced joint
+  coverage is high (82%), and its free-run problem is the shift to generated latents, not redundant picks.
+
+**Proposed, awaiting approval (25 Dec, about 08:45 IST):**
+- B-best: the approved plan defines it as "the helpful variants combined". Only B-soft2hard helps, so B-best is
+  B-soft2hard itself, with no new grid runs (saves the 2-3 h budgeted).
+- Memory Maze additions: "B-best and the single best fix, without pose" are then the same variant, so one extra
+  variant (B-soft2hard without pose, 3 seeds) instead of two. Schedule scaled to Memory Maze's 50k steps: soft for
+  the first 20%, down to 8 by 50%. Its soft phase must be timed on Memory Maze first, since attending over all
+  ~1,000 frames costs more than over ~230 on the grid.
+- GPU idle: the Memory Maze world-model code (model, training, evaluation, judge, probes, oracle) is not written
+  yet; only the loader and ray-caster exist. Proposal: move the approved grid latent-matching rerun (A, B, D, B
+  without pose x 3 seeds, its own lambda sweep; about 8.5 h GPU) forward to now, while the Memory Maze code is written
+  and tested on the CPU. The Memory Maze timing test then starts when the code is ready; if the rerun is still going,
+  the test waits for the current batch to finish (at most about 1.5 h).
 
 **Memory Maze data fallback (user, 25 Dec).** If Google Drive still blocks the remaining train parts when the Memory
 Maze timing test is due, the study uses the trajectories already extracted and checked (currently 11,600, parts
