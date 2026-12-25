@@ -12,8 +12,8 @@ import json
 import subprocess
 import sys
 
+from .train import RECIPE          # first: pilot_mm sets PILOT_N_AGE before pilot.models is imported
 from pilot.train import bh_k
-from .train import RECIPE
 
 GRID = {1: [16, 32, 48, 64, 96, 128, 192, 256, 384, 512], 2: [256, 384, 512, 640, 768, 896, 1001], 4: [1001]}
 

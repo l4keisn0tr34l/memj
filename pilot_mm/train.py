@@ -149,6 +149,13 @@ def main(argv=None):
     if os.path.exists(os.path.join(rdir, "train_done.json")):
         print(f"{name}: training already done")
         return
+    if args.variant == "Bh" and not os.path.exists(CHUNK_TABLE) and args.stop_at is None:
+        # the chunk table could not be measured before the main runs (25 Dec: import-order bug, fixed); measure it
+        # now, before this process touches the GPU (the queue runs one job at a time, so the GPU is free)
+        import subprocess
+        import sys
+        rc = subprocess.run([sys.executable, "-m", "pilot_mm.bh_chunks", "--out", CHUNK_TABLE]).returncode
+        print(f"Bh chunk table measured (rc={rc}): {os.path.exists(CHUNK_TABLE)}", flush=True)
     dev = torch.device("cuda")
     man = ds.load_manifest(args.manifest)
     logf = open(os.path.join(rdir, "train_log.jsonl"), "a")

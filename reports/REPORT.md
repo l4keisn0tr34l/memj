@@ -1049,6 +1049,22 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
   small category) the plateau judge is 0.9 points lower on z-hat frames and 0.4 lower on real-z frames. The
   selection rule as worded uses all visible tiles; reported, not acted on.
 
+### Memory Maze λ sweep result (25 Dec, 23:24 IST; `results/mm_lm_sweep_table.md`, raw `results/mm_lm_sweep.json`)
+- Judge: the plateau judge. At 10k against λ = 0: λ = 0.1 and λ = 1 fail the 5% image filter (validation image MSE
+  0.00342 and 0.00424 vs 0.00185); λ = 0.01 passes. Selection (best judge free-run accuracy, 1-100, validation;
+  within 1 point the smaller λ): λ = 0 75.4%, λ = 0.01 75.2% -> **λ = 0 selected**.
+- Launch rule: met via (b): λ = 0 passes the collapse checks and the image filter, and at λ = 0 the gap between judge
+  accuracy on one-step frames decoded from z-hat (88.4%) and from real z (86.3%) is 2.0 points (<= 5).
+  Main runs launched automatically at 23:25 IST with λ = 0 (A seed 0 continues from the sweep's λ = 0 run at 10k).
+- Reported, not acted on: λ = 0.01 more than doubles the free-run cosine z-hat vs z (0.397 vs 0.181 at 10k) at the
+  same free-run judge accuracy; for λ = 0.1 and 1 the free-run cosine fell between 5k and 10k (0.476 -> 0.286 and
+  0.585 -> 0.314). Never-seen tiles are rare in Memory Maze free-runs from t0 >= 500 (954 of 2.7 million visible
+  tile instances), so "seen tiles" and "all visible tiles" coincide.
+- Bh chunk table: the measurement after the sweep failed (import-order bug in `pilot_mm/bh_chunks.py`: it imported
+  pilot.train before pilot_mm set the memory age buckets; fixed). The Bh smoke run (3 steps, soft phase, 4 chunks)
+  passed. The table is now measured at the start of Bh seed 0's run, before it uses the GPU (one job at a time, so
+  the GPU is free then); without the table Bh would use 4 chunks for every k above 8 (exact, slower).
+
 ### My choices (for approval; listed separately as requested)
 1. Pose input: agent_pos as sin/cos at periods 18, 9, 4.5, 2.25, 1.125, 0.5625 tiles, plus agent_dir (dx, dy) and
    its double angle; 28 features -> MLP (28 -> 192 -> 192). The grid used one embedding per row/column/heading;
