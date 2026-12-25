@@ -9,6 +9,7 @@ cp results/summary.md results/convergence.md reports/
 [ -f results/retrieval_nopose.md ] && cp results/retrieval_nopose.md reports/ || true
 [ -f results/lm_sweep_table.md ] && cp results/lm_sweep_table.md reports/ || true
 [ -f results/mm_timing_table.md ] && cp results/mm_timing_table.md reports/ || true
+[ -f results/mm_test_table.md ] && cp results/mm_test_table.md reports/ || true
 [ -f results/mm_lm_sweep_table.md ] && cp results/mm_lm_sweep_table.md reports/ || true
 cp results/scorer_probe_s*.json results/util_scale.json reports/ 2>/dev/null || true
 cp -r figures/. reports/figures/
@@ -28,6 +29,7 @@ cat > reports/README.md <<MD
 - **retrieval_nopose.md**: B without pose, the supervised check and the fixes vs E-real, D, B (joint coverage, redundancy, criterion).
 - **lm_sweep_table.md**: the latent-matching weight sweep (per-λ table at 5k and 10k, checks, launch rule).
 - **mm_timing_table.md**: Memory Maze timing test (step time and peak VRAM per variant; Bh with each exact memory fix).
+- **mm_test_table.md**: Memory Maze test results (official eval split), updated as each main run finishes.
 - **mm_lm_sweep_table.md**: Memory Maze latent-matching sweep (per-λ table, checks, launch rule), once it has run.
 - **figures/**: accuracy-by-horizon plots, example episodes, validation curves, JEDI spread.
 - **proposals/**: follow-up and rerun proposals and the Memory Maze plan with all decisions.
