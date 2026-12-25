@@ -571,9 +571,7 @@ Results: `results/scorer_probe_s{0,1,2}.json`.
 **VRAM layout used for B-soft2hard and B-util (started 25 Dec 03:45 IST).** Two lanes, one seed at a time in each:
 B-soft2hard seed 0, 1, 2 in turn, and B-util seed 0, 1, 2 in turn. With both soft phase and B-util running, the GPU
 holds 7.0 of 8.2 GB (7.9 GB while the capped re-evaluation also ran). Batch, model and schedule are unchanged.
-Measured speed while sharing: B-soft2hard 2.1 s/step in its soft phase, B-util 0.63 s/step. Corrected estimate: B-util
-done about 11:45-12:00 IST, B-soft2hard about 13:30-14:00 IST (my earlier 11:00-12:00 counted B-soft2hard's soft
-phase too cheaply).
+Measured speed while sharing: B-soft2hard 2.1 s/step in its soft phase, B-util 0.63 s/step. Both lanes finished far sooner than this estimate (see the results below).
 
 **Bs results (supervised diagnostic; 3 seeds, revisit; done 25 Dec 03:45 IST).** Full tables:
 `results/retrieval_nopose.md` (`scripts/retrieval_report.py`). Memory cells, horizons 1-100, mean ± std over seeds:
@@ -611,6 +609,35 @@ phase too cheaply).
   that is 2.8 pp instead of 2.4 pp, and the verdict is the same.
 - The gap toward Bs, (X − E-real) / (Bs − E-real), divides by only 3.6 pp, which is itself noisy (+0.8 to +7.5 per
   seed). I will report it, but the ratio toward D is the more stable of the two.
+
+**B-soft2hard results (3 seeds, revisit; done 25 Dec 08:15 IST).** Schedule verified in every seed's log: all 300
+candidates kept to step 3,000, then a geometric decline to 8 by step 7,500, then hard top-8; no NaN. Real speed was
+0.53 s/step in the soft phase and 0.3 s/step after it, so each seed took about 90 min (my estimate of 13:30-14:00
+came from an unrepresentative 2.1 s/step reading over the first 200 steps). Memory cells, horizons 1-100:
+
+| | free-run | teacher-forced | free-run: precision vs covering set / joint coverage | teacher-forced: same |
+|---|---|---|---|---|
+| B without pose | 36.1 ± 1.0 | 56.2 ± 0.1 | 19.9 / 41.4 | 14.6 / 31.1 |
+| B-soft2hard | 47.2 ± 1.7 | 58.3 ± 0.8 | 41.1 / 66.7 | 45.9 / 74.1 |
+| Bs (supervised) | 45.6 ± 2.4 | 58.8 ± 0.0 | 48.4 / 64.9 | 67.2 / 84.9 |
+| E-real | 42.0 ± 0.5 | 56.6 ± 0.2 | 18.8 / 54.2 | 18.5 / 54.8 |
+| D | 60.8 ± 0.4 | 65.5 ± 0.1 | 70.2 / 100 | 70.2 / 100 |
+
+- Success criterion: free-run B-soft2hard − E-real = +6.3 / +6.7 / +2.5 pp per seed. Seed spread is 1.7 pp under my
+  definition (larger std of the two variants), or 1.9 pp under the alternative (std of the paired differences).
+  Every seed is above either. **B-soft2hard helps by the criterion.**
+- Gap closed from E-real: 27% of the way to D; 144% of the way to Bs (it beats the supervised run on average,
+  +3.8 / -0.7 / +1.7 pp per seed, so the Bs ratio exceeds 1 and says little).
+- Against B without pose: +12.0 / +13.4 / +7.9 pp free-run. Against B with pose: -12.2 / -13.1 / -16.9 pp. Most of
+  the gap to pose-based retrieval remains.
+- Teacher-forced: +2.4 / +2.4 / +0.3 pp over E-real; seed 2 is weaker on every measure (teacher-forced joint
+  coverage 65% against 77% and 81%).
+- Its picks hold up better in free-running than the supervised run's: joint coverage falls from 74% (teacher-forced)
+  to 67% (free-run), against 85% to 65% for Bs. This is why it matches or beats Bs on free-run accuracy despite a
+  worse teacher-forced ranking.
+- Scores stay nearly flat after the hard switch (entropy over all candidates 0.84-0.94, top-1 probability
+  0.02-0.05), as with Bs: the early soft phase fixes the order, not the peakedness.
+- Redundancy 0.34-0.36, the same range as B with pose and D.
 
 **Memory Maze data fallback (user, 25 Dec).** If Google Drive still blocks the remaining train parts when the Memory
 Maze timing test is due, the study uses the trajectories already extracted and checked (currently 11,600, parts

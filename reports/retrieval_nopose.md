@@ -1,11 +1,14 @@
 # Retrieval without pose: revisit, decoder, 3 seeds (mean ± std over seeds, %)
 
+Incomplete (left out): B-util (2/3)
+
 ## free-running, horizons 1-100
 
 | variant | memory | novel | in_window |
 |---|---|---|---|
 | B without pose | 36.1 ± 1.0 | 20.6 ± 1.1 | 35.5 ± 0.6 |
 | Bs (supervised, diagnostic) | 45.6 ± 2.4 | 31.5 ± 1.5 | 45.0 ± 2.3 |
+| B-soft2hard | 47.2 ± 1.7 | 32.1 ± 3.0 | 45.1 ± 1.5 |
 | B (pose) | 61.2 ± 0.3 | 40.5 ± 0.6 | 60.2 ± 0.1 |
 | A window | 18.1 ± 0.6 | 16.5 ± 0.3 | 23.9 ± 1.0 |
 | D oracle | 60.8 ± 0.4 | 39.5 ± 0.3 | 62.8 ± 1.0 |
@@ -18,6 +21,7 @@
 |---|---|---|---|
 | B without pose | 56.2 ± 0.1 | 58.9 ± 0.3 | 94.8 ± 0.1 |
 | Bs (supervised, diagnostic) | 58.8 ± 0.0 | 57.6 ± 0.1 | 95.0 ± 0.0 |
+| B-soft2hard | 58.3 ± 0.8 | 58.0 ± 0.2 | 94.9 ± 0.2 |
 | B (pose) | 64.5 ± 0.1 | 57.0 ± 0.2 | 95.4 ± 0.1 |
 | A window | 55.5 ± 0.1 | 59.2 ± 0.1 | 95.4 ± 0.1 |
 | D oracle | 65.5 ± 0.1 | 56.9 ± 0.2 | 95.3 ± 0.2 |
@@ -30,6 +34,7 @@
 |---|---|---|---|---|---|---|
 | B without pose | 54.7 ± 0.6 | 43.5 ± 0.4 | 35.8 ± 0.7 | 35.2 ± 0.8 | 34.7 ± 1.4 | 36.1 ± 1.0 |
 | Bs (supervised, diagnostic) | 56.7 ± 0.3 | 52.9 ± 0.6 | 47.4 ± 1.7 | 44.7 ± 2.2 | 43.8 ± 3.0 | 45.6 ± 2.4 |
+| B-soft2hard | 56.2 ± 1.3 | 53.6 ± 1.8 | 47.9 ± 2.6 | 46.2 ± 1.4 | 46.0 ± 1.6 | 47.2 ± 1.7 |
 | B (pose) | 65.0 ± 0.2 | 64.2 ± 0.1 | 62.3 ± 0.2 | 61.7 ± 0.2 | 60.1 ± 0.5 | 61.2 ± 0.3 |
 | A window | 53.5 ± 0.3 | 37.0 ± 0.3 | 19.9 ± 0.3 | 16.7 ± 1.0 | 13.9 ± 0.6 | 18.1 ± 0.6 |
 | D oracle | 66.9 ± 0.5 | 64.9 ± 0.1 | 62.8 ± 0.1 | 61.0 ± 0.5 | 59.3 ± 0.6 | 60.8 ± 0.4 |
@@ -42,6 +47,7 @@
 |---|---|---|---|---|---|
 | B without pose | 2.8 ± 0.7 | 19.9 ± 2.3 | 41.4 ± 5.0 | 0.443 / 0.416 / 0.319 | 98.7 ± 1.0 |
 | Bs (supervised, diagnostic) | 16.8 ± 1.7 | 48.4 ± 3.7 | 64.9 ± 3.7 | 0.369 / 0.370 / 0.319 | 89.6 ± 4.8 |
+| B-soft2hard | 15.3 ± 4.1 | 41.1 ± 3.3 | 66.7 ± 2.4 | 0.353 / 0.356 / 0.339 | 96.0 ± 1.9 |
 | B (pose) | 48.0 ± 3.0 | 82.5 ± 0.6 | 98.3 ± 0.2 | 0.339 / 0.331 / 0.342 | 84.3 ± 0.6 |
 | D oracle | 100.0 ± 0.0 | 70.2 ± 0.0 | 100.0 ± 0.0 | 0.343 / 0.334 / 0.320 | 78.5 ± 0.0 |
 | E random | 3.5 ± 0.0 | 18.5 ± 0.0 | 54.9 ± 0.2 | 0.130 / 0.127 / 0.119 | 86.3 ± 0.0 |
@@ -53,6 +59,7 @@
 |---|---|---|---|---|---|
 | B without pose | 2.3 ± 0.2 | 14.6 ± 1.4 | 31.1 ± 3.4 | 0.422 / 0.503 / 0.457 | 100.0 ± 0.0 |
 | Bs (supervised, diagnostic) | 26.1 ± 0.1 | 67.2 ± 0.3 | 84.9 ± 0.1 | 0.397 / 0.392 / 0.395 | 100.0 ± 0.0 |
+| B-soft2hard | 19.9 ± 7.9 | 45.9 ± 7.5 | 74.1 ± 6.8 | 0.377 / 0.389 / 0.360 | 100.0 ± 0.0 |
 | B (pose) | 46.9 ± 3.1 | 83.4 ± 0.4 | 98.4 ± 0.1 | 0.352 / 0.347 / 0.355 | 100.0 ± 0.0 |
 | D oracle | 100.0 ± 0.0 | 70.2 ± 0.0 | 100.0 ± 0.0 | 0.347 / 0.343 / 0.315 | 100.0 ± 0.0 |
 | E random | 3.5 ± 0.0 | 18.5 ± 0.0 | 54.8 ± 0.1 | 0.185 / 0.172 / 0.155 | 100.0 ± 0.0 |
@@ -65,6 +72,7 @@
 | B (pose) | 0.264 / 0.262 / 0.265 | 0.617 / 0.610 / 0.619 | 0.4934 / 0.4994 / 0.4944 |
 | B without pose | 0.844 / 0.827 / 0.830 | 0.995 / 0.996 / 0.996 | 0.0272 / 0.0294 / 0.0270 |
 | Bs (supervised, diagnostic) | 0.866 / 0.865 / 0.866 | 0.989 / 0.989 / 0.989 | 0.0372 / 0.0374 / 0.0368 |
+| B-soft2hard | 0.892 / 0.839 / 0.940 | 0.987 / 0.980 / 0.994 | 0.0333 / 0.0495 / 0.0203 |
 
 ## paired differences per seed, free-running memory 1-100 (pp)
 
@@ -74,7 +82,15 @@
 - Bs (supervised, diagnostic) − D oracle: -16.2, -12.4, -17.1 (mean -15.2)
 - Bs (supervised, diagnostic) − B (pose): -16.0, -12.4, -18.6 (mean -15.7)
 
+- B-soft2hard − E-real: +6.3, +6.7, +2.5 (mean +5.2)
+- B-soft2hard − B without pose: +12.0, +13.4, +7.9 (mean +11.1)
+- B-soft2hard − E random: +7.8, +7.6, +4.8 (mean +6.8)
+- B-soft2hard − D oracle: -12.4, -13.1, -15.4 (mean -13.7)
+- B-soft2hard − B (pose): -12.2, -13.1, -16.9 (mean -14.1)
+- B-soft2hard − Bs (supervised, diagnostic): +3.8, -0.7, +1.7 (mean +1.6)
+
 ## success criterion against E-real and gap closed
 
 - Bs (supervised, diagnostic): X − E-real per seed +2.5, +7.5, +0.8 pp; seed spread 2.36 pp; beats E-real in all 3 seeds by more than the spread: **no**; gap closed toward D oracle: +0.19
+- B-soft2hard: X − E-real per seed +6.3, +6.7, +2.5 pp; seed spread 1.69 pp; beats E-real in all 3 seeds by more than the spread: **yes**; gap closed toward Bs (supervised, diagnostic): +1.44; gap closed toward D oracle: +0.27
 

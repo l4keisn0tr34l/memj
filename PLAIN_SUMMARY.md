@@ -68,10 +68,11 @@ We also ran a "control" world where remembered squares are secretly changed afte
   - On one-step predictions this beats random real frames in every run, by about 2 points.
   - On long imagined walks it helps less: 46% against random real frames' 42%, but it varies a lot between runs (+3, +8 and +1 points). During imagination the model looks things up using its own imagined frames, and its picks get worse (coverage falls from 85% to 65%). With position, picks stay right (98%).
   - So even a picker that is taught the answer closes only about a fifth of the gap to perfect lookup. Much of what's left seems to come from looking things up with imagined frames rather than real ones.
-- **Two fixes that don't use the answer (running now)**, each changing one thing, three training runs each:
-  - teaching the picker from how much each past moment actually improves the prediction;
-  - letting the model look softly at all past moments early in training, then narrowing to 8.
-  A fix counts only if it beats random real frames in all three runs by more than the run-to-run variation. Results about 12:00 (first fix) and 13:30–14:00 (second fix) on 25 December, India time.
+- **Fix 1, "soft then hard": done, all three training runs. It works, partly.** Early in training the model looks softly at all past moments, then narrows to 8 by the middle of training.
+  - On long imagined walks: 47% against random real frames' 42%, better in every run (+6, +7 and +3 points), more than the run-to-run variation. By our agreed test, this fix helps.
+  - It even matches the supervised check (47% against 46%), without being told the answer. Its picks hold up better during imagination.
+  - It closes about a quarter of the gap to perfect lookup. Lookup with position (61%) is still far ahead.
+- **Fix 2, learning from how much each moment helps:** two of three runs done; the third finishes about 09:00 on 25 December, India time.
 - **Long history.** A bigger maze (41 by 41) with a 1,000-step real walk before imagining. This is where looking at everything gets expensive and selective lookup could pay off. Moved to after Memory Maze (about 12 hours).
 - **Memory Maze**, a standard published benchmark (3D mazes seen from the agent's eyes, 1,000-step walks), so our results can be compared with other people's. We have:
   - downloaded the data and checked it;

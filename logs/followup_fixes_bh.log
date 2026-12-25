@@ -1,2 +1,10 @@
 3 jobs pending
 [22:15:49] start dec_revisit_Bh_s0
+[23:47:49] done dec_revisit_Bh_s0 (92.0 min)
+[23:47:49] start dec_revisit_Bh_s1
+[01:16:29] done dec_revisit_Bh_s1 (88.7 min)
+[01:16:29] start dec_revisit_Bh_s2
+[02:45:29] done dec_revisit_Bh_s2 (89.0 min)
+all finished; failed: []
+0 jobs pending
+all finished; failed: []
