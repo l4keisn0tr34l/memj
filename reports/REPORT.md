@@ -733,6 +733,18 @@ the original proposal.)
     measured on validation episodes.
 - Rerun order: A and B (all seeds) first, then B-soft2hard, then B without pose, then D, so a paused rerun still
   answers the main question.
+- Launch rule for the 14 runs (user, 25 Dec): launched automatically only if all hold at 10k against λ = 0:
+  (1) the selected λ is above 0 and passed the collapse and image checks; (2) the free-run cosine between z-hat and
+  z improves by at least 0.1; (3) decoder accuracy on real z improves by at least 5 points, and the gap between
+  decoder accuracy on z-hat and on real z shrinks. Otherwise stop and report. The per-λ table (5k, 10k) is sent
+  either way. Implemented in `pilot/lm_sweep.py` and `scripts/lm_main_launch.sh`.
+- How the earlier 0.47 was measured: one-step, teacher-forced (z-hat = head(h_t) from a real history, against the
+  encoder latent of the next real frame), 100 test episodes, test segment (4.4). Not on free-run rollouts. The new
+  free-run measure (`freerun_gap` in `pilot/diag_zhat.py`) feeds the model's own z-hat back from the end of the prefix,
+  as in evaluation, and compares each z-hat with the encoder latent of the real frame, horizons 1-100. On the old
+  checkpoints (validation episodes, seed 0): A 0.47 one-step / -0.04 free-run; B 0.47 / 0.15
+  (`results/diag_zhat_val_freerun.json`). The free-run cosine mixes two effects: the latent-space mismatch and
+  ordinary prediction errors that grow with horizon. Decoder accuracies in condition (3) are one-step, as in 4.4.
 
 **Memory Maze data fallback (user, 25 Dec).** If Google Drive still blocks the remaining train parts when the Memory
 Maze timing test is due, the study uses the trajectories already extracted and checked (currently 11,600, parts

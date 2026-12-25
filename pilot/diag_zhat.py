@@ -50,15 +50,42 @@ def zhat_gap(model, test, n_eps=100, every=5, seed=0):
     }
 
 
+@torch.no_grad()
+def freerun_gap(model, data, n_eps=100, seed=0):
+    """Free-running: history = encoded prefix, then the model's own z-hat appended step by step (as in evaluation).
+    Compares each z-hat_{s} with the encoder's latent of the real frame o_s, horizons 1-100 after the prefix."""
+    dev = data["act"].device
+    O, A, P, OI = (data[k][:n_eps] for k in ("obs", "act", "pose", "oracle_idx"))
+    n, T = A.shape
+    gen = torch.Generator(device=dev).manual_seed(10_000 + seed)
+    with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+        Z = model.encoder(O).float()                                           # real latents (targets only)
+    H = torch.zeros_like(Z)
+    H[:, :PREFIX] = Z[:, :PREFIX]
+    cos = []
+    for t in range(PREFIX - 1, T - 1):
+        tt = torch.full((n, 1), t, device=dev)
+        with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+            z, _, _ = model.predict(H, A, P, tt, OI, gen)
+        z = z.float()[:, 0]
+        H[:, t + 1] = z
+        cos.append(F.cosine_similarity(z, Z[:, t + 1], dim=-1).mean().item())
+    c = torch.tensor(cos)
+    return {"freerun_cos_zhat_z_1_100": c.mean().item(), "freerun_cos_zhat_z_1_10": c[:10].mean().item(),
+            "freerun_cos_zhat_z_51_100": c[50:].mean().item()}
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--data", default="data")
     ap.add_argument("--out", default="results/diag_zhat.json")
+    ap.add_argument("--split", default="test", help="test (as in 4.4) or val")
+    ap.add_argument("--freerun", action="store_true", help="also the free-running gap")
     args = ap.parse_args()
     dev = torch.device("cpu")
     torch.set_num_threads(4)
-    test = load_split(os.path.join(args.data, "revisit_test.npz"), dev)
+    test = load_split(os.path.join(args.data, f"revisit_{args.split}.npz"), dev)
     out = {}
     for rdir in args.runs:
         m = json.load(open(os.path.join(rdir, "result.json")))["meta"]
@@ -66,6 +93,8 @@ def main():
         model.load_state_dict(torch.load(os.path.join(rdir, "ckpt_final.pt"), map_location=dev, weights_only=False)["model"])
         model.eval()
         r = zhat_gap(model, test, seed=m["seed"])
+        if args.freerun:
+            r.update(freerun_gap(model, test, seed=m["seed"]))
         out[m["name"]] = r
         print(m["name"], json.dumps({k: round(v, 3) if isinstance(v, float) else v for k, v in r.items()}), flush=True)
     os.makedirs(os.path.dirname(args.out), exist_ok=True)

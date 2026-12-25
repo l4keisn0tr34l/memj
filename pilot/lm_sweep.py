@@ -21,7 +21,7 @@ import os
 
 import torch
 
-from .diag_zhat import zhat_gap
+from .diag_zhat import freerun_gap, zhat_gap
 from .evaluate import evaluate_run
 from .models import WorldModel
 from .train import RECIPE, load_split
@@ -73,7 +73,8 @@ def main():
             model = WorldModel("dec", "A", W=RECIPE["W"], k=RECIPE["k"], lm=lam).to(dev)
             model.load_state_dict(torch.load(ck, map_location=dev, weights_only=False)["model"])
             model.eval()
-            r = {"lambda": lam, "step": step, **zhat_gap(model, val, seed=0), **collapse_stats(model, val),
+            r = {"lambda": lam, "step": step, **zhat_gap(model, val, seed=0), **freerun_gap(model, val, seed=0),
+                 **collapse_stats(model, val),
                  "val_ce": val_ce(rdir, step)}
             ev = evaluate_run(model, None, val, seed=0)
             r["val_freerun_all_1_100"] = ev["free_running"]["bins"]["1-100"]["all"]
@@ -102,6 +103,18 @@ def main():
         near = [l for l in ok if top - res[f"lam{l:g}@{STEPS[-1]}"]["val_freerun_all_1_100"] <= 0.01]
         dec["selected"] = min(near)
         dec["rule"] = "best validation free-run accuracy (all in-map, 1-100) at 10k among passing; within 1 pp the smaller"
+        # launch rule (user, 25 Dec): all must hold at 10k against lambda = 0, else stop and report
+        sel, r0 = dec["selected"], b
+        rs = res[f"lam{sel:g}@{STEPS[-1]}"]
+        gap = lambda r: r["decoder_cell_acc_on_zhat"] - r["decoder_cell_acc_on_real_z"]
+        conds = {
+            "selected lambda > 0 and passed the collapse and image checks": sel > 0 and dec[f"lam{sel:g}"]["passes"],
+            "free-run cosine(z-hat, z) up by >= 0.1": rs["freerun_cos_zhat_z_1_100"] - r0["freerun_cos_zhat_z_1_100"] >= 0.1,
+            "decoder accuracy on real z up by >= 5 points": rs["decoder_cell_acc_on_real_z"] - r0["decoder_cell_acc_on_real_z"] >= 0.05,
+            "gap decoder acc(z-hat) - acc(real z) shrinks": abs(gap(rs)) < abs(gap(r0)),
+        }
+        dec["launch_conditions"] = conds
+        dec["launch"] = all(conds.values())
     json.dump({"results": res, "decision": dec}, open(a.out, "w"), indent=1)
     print(json.dumps(dec, indent=1))
 
