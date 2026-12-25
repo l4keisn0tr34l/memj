@@ -1,4 +1,4 @@
-# Reports (snapshot, refreshed 25 Dec 2026 18:57 IST)
+# Reports (snapshot, refreshed 25 Dec 2026 19:14 IST)
 
 - **PLAIN_SUMMARY.md**: start here. What we did and found, in plain language, without tables.
 - **REPORT.md**: the full write-up.
@@ -11,6 +11,8 @@
 - **bcontent.md**: B without pose vs B, A, D, E (when available).
 - **retrieval_nopose.md**: B without pose, the supervised check and the fixes vs E-real, D, B (joint coverage, redundancy, criterion).
 - **lm_sweep_table.md**: the latent-matching weight sweep (per-λ table at 5k and 10k, checks, launch rule).
+- **mm_timing_table.md**: Memory Maze timing test (step time and peak VRAM per variant; Bh with each exact memory fix).
+- **mm_lm_sweep_table.md**: Memory Maze latent-matching sweep (per-λ table, checks, launch rule), once it has run.
 - **figures/**: accuracy-by-horizon plots, example episodes, validation curves, JEDI spread.
 - **proposals/**: follow-up and rerun proposals and the Memory Maze plan with all decisions.
 

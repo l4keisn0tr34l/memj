@@ -991,6 +991,17 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
 - Free-run cosine between z-hat and z is reported for every variant in the main tables (already computed by the
   free-run evaluation per horizon bin).
 
+### Timing test (25 Dec, 19:06-19:12 IST): `results/mm_timing_table.md`, raw `results/mm_timing.json`
+- One run at a time fits in 8 GB for every variant (peak reserved 3.1-5.7 GB); two at once do not (7,126 MiB free).
+  Time for 50k steps alone: A 3.9 h, B 4.7, C 4.0, D 4.6, E 4.4, G 4.9, Bc 4.6; data wait 0.004 s/step (4 workers).
+- Bh full recipe, soft phase at its widest: no fix, checkpointing alone and 2 chunks run out of memory. Exact fixes
+  that fit: 4 chunks 1.275 s/step (5.4 GB), checkpointing + 2 chunks 1.351 s/step (6.5 GB), checkpointing + 4 chunks
+  2.052 s/step (4.3 GB), 8 chunks 2.436 s/step (3.7 GB). Hard phase 0.331 s/step. Loss identical across fixes.
+  Estimated Bh run with 4 chunks: about 8-9 h per seed (soft 10k steps 3.5 h; narrowing 15k about 2.2 h; hard 25k
+  2.3 h). Adopting a fix is the user's decision (measurement only so far).
+- Estimated main runs on this GPU, one at a time: about 31 h per seed for A, B, C, D, E, G, Bc, about 93 h (3.9
+  days) for 3 seeds, plus about 25 h for Bh x 3.
+
 ### My choices (for approval; listed separately as requested)
 1. Pose input: agent_pos as sin/cos at periods 18, 9, 4.5, 2.25, 1.125, 0.5625 tiles, plus agent_dir (dx, dy) and
    its double angle; 28 features -> MLP (28 -> 192 -> 192). The grid used one embedding per row/column/heading;
