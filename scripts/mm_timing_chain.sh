@@ -17,7 +17,8 @@ if .venv/bin/python -m pilot_mm.timing --out results/mm_timing.json > logs/mm_ti
    && .venv/bin/python -m pilot_mm.judge time > results/mm_judge_timing.json 2>> logs/mm_timing.log; then
   echo "[$(ts) IST] MM_TIMING_DONE" >> $L
 else
-  echo "[$(ts) IST] MM_TIMING_FAILED" >> $L
+  echo "[$(ts) IST] MM_TIMING_FAILED (grid stays paused)" >> $L
+  exit 1
 fi
 rm -f logs/PAUSE_GRID
 echo "[$(ts) IST] PAUSE_GRID removed; grid rerun resumes" >> $L

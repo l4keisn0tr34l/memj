@@ -2,6 +2,9 @@
 data-loader throughput, and B-soft2hard's soft phase (attention over all ~1,000 candidates).
 
 python -m pilot_mm.timing [--variants Bh_soft,A,B,...] [--steps 20] [--out results/mm_timing.json]
+Each variant runs in its own process (an out-of-memory error in one cannot stop the others).
+Diagnostic entries "Bh_soft@f" run the soft phase with the per-trajectory targets and rollout starts scaled by f
+(memory extrapolation only; not a training setting).
 Uses the first 400 available training trajectories (timing only; no manifest needed, nothing is saved but the json).
 """
 from __future__ import annotations
@@ -30,6 +33,10 @@ def loader_throughput(data, n_batches=40, workers=4):
 
 
 def time_variant(name, data, steps, warm=3, workers=4):
+    frac = 1.0
+    if "@" in name:
+        name, f = name.split("@")
+        frac = float(f)
     variant, phase = (name.split("_") + [None])[:2]
     dev = torch.device("cuda")
     torch.cuda.empty_cache()
@@ -39,8 +46,11 @@ def time_variant(name, data, steps, warm=3, workers=4):
     opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
     gen = torch.Generator(device=dev).manual_seed(0)
     R = dict(RECIPE)
+    if frac != 1.0:
+        R.update(tf_targets=max(1, round(R["tf_targets"] * frac)), rollout_starts=max(1, round(R["rollout_starts"] * frac)))
     it = iter(ds.loader(data, 0, 0, warm + steps, R["batch_traj"], workers))
-    res = {"variant": variant, "phase": phase, "params": param_report(model)}
+    res = {"variant": variant, "phase": phase, "frac": frac, "tf_targets": R["tf_targets"],
+           "rollout_starts": R["rollout_starts"], "params": param_report(model)}
     try:
         t_data, times = 0.0, []
         for step in range(warm + steps):
@@ -64,7 +74,9 @@ def time_variant(name, data, steps, warm=3, workers=4):
                    data_wait_s_per_step=t_data / steps, loss=loss.item(),
                    peak_alloc_mib=torch.cuda.max_memory_allocated() / 2 ** 20,
                    peak_reserved_mib=torch.cuda.max_memory_reserved() / 2 ** 20)
-    except torch.cuda.OutOfMemoryError as e:
+    except (torch.cuda.OutOfMemoryError, RuntimeError) as e:
+        if "out of memory" not in str(e).lower():
+            raise
         res.update(ok=False, error="OOM", detail=str(e)[:300],
                    peak_alloc_mib=torch.cuda.max_memory_allocated() / 2 ** 20,
                    peak_reserved_mib=torch.cuda.max_memory_reserved() / 2 ** 20)
@@ -74,20 +86,31 @@ def time_variant(name, data, steps, warm=3, workers=4):
 
 
 def main():
+    import subprocess
+    import sys
     ap = argparse.ArgumentParser()
-    ap.add_argument("--variants", default="Bh_soft,Bh_hard,A,B,C,D,E,G,Bc")
+    ap.add_argument("--variants", default="Bh_soft,Bh_soft@0.5,Bh_soft@0.25,Bh_hard,A,B,C,D,E,G,Bc")
     ap.add_argument("--steps", type=int, default=20)
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--out", default="results/mm_timing.json")
+    ap.add_argument("--one", default=None, help="internal: time one variant, print its json")
     a = ap.parse_args()
     names = ds.available_train_names()[:400]
     data = ds.TrajData(names, "train", with_oracle=True)
+    if a.one:
+        print("RESULT " + json.dumps(time_variant(a.one, data, a.steps, workers=a.workers)), flush=True)
+        return
     free, total = torch.cuda.mem_get_info()
     out = {"gpu": torch.cuda.get_device_name(), "gpu_free_mib_at_start": free / 2 ** 20, "gpu_total_mib": total / 2 ** 20,
            "loader": [loader_throughput(data, workers=w) for w in (2, 4, 6)], "runs": []}
     print(json.dumps(out["loader"]), flush=True)
     for v in a.variants.split(","):
-        r = time_variant(v, data, a.steps, workers=a.workers)
+        p = subprocess.run([sys.executable, "-m", "pilot_mm.timing", "--one", v, "--steps", str(a.steps),
+                            "--workers", str(a.workers)], capture_output=True, text=True)
+        line = [l for l in p.stdout.splitlines() if l.startswith("RESULT ")]
+        r = json.loads(line[-1][7:]) if line else {"variant": v, "ok": False, "error": f"process exit {p.returncode}",
+                                                   "detail": p.stderr[-600:]}
+        r["name"] = v
         out["runs"].append(r)
         print(json.dumps({k: r[k] for k in r if k != "params"}), flush=True)
         json.dump(out, open(a.out, "w"), indent=1)

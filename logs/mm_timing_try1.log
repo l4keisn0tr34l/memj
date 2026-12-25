@@ -1,0 +1,49 @@
+[{"workers": 2, "traj_per_s": 41.854062555730884, "s_per_batch": 0.19114034603803587}, {"workers": 4, "traj_per_s": 84.71140256031633, "s_per_batch": 0.09443828998467861}, {"workers": 6, "traj_per_s": 106.48429262049721, "s_per_batch": 0.07512845137180427}]
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/aarnav/attjep/pilot_mm/timing.py", line 97, in <module>
+    main()
+  File "/home/aarnav/attjep/pilot_mm/timing.py", line 90, in main
+    r = time_variant(v, data, a.steps, workers=a.workers)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/pilot_mm/timing.py", line 55, in time_variant
+    loss, logs, _ = compute_loss(model, b, np.random.default_rng(step), R, gen)
+                    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/pilot_mm/train.py", line 65, in compute_loss
+    h_tf, _ = pred.features(H, A, P, t, OI, gen)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/pilot/models.py", line 302, in features
+    x = blk(x, mask=mask, rope_pos=pos, mem=mem, mem_bias=bias)
+        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1779, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1790, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/pilot/models.py", line 133, in forward
+    x = x + self.xattn(self.ln_q(x), ctx=self.ln_m(mem), mask=mem_bias)
+            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1779, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1790, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/pilot/models.py", line 102, in forward
+    q, k, v = self.qkv(x, ctx, rope_pos)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/pilot/models.py", line 89, in qkv
+    k, v = self.kv(ctx).view(B, Lk, 2, self.h, -1).permute(2, 0, 3, 1, 4)
+           ^^^^^^^^^^^^
+  File "/home/aarnav/attjep/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1779, in _wrapped_call_impl
+    return self._call_impl(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/.venv/lib/python3.12/site-packages/torch/nn/modules/module.py", line 1790, in _call_impl
+    return forward_call(*args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/.venv/lib/python3.12/site-packages/torch/nn/modules/linear.py", line 134, in forward
+    return F.linear(input, self.weight, self.bias)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: CUDA driver error: out of memory

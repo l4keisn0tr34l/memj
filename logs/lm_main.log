@@ -1,2 +1,4 @@
 [16:08:02 IST] LM_MAIN_LAUNCHED lambda=0.1
 [16:22:16 IST] PAUSE_GRID set: Memory Maze timing test code ready; running jobs finish, no new grid starts
+[17:17:19 IST] PAUSE_GRID removed after the Memory Maze timing test; grid rerun resumes
+[17:17:50 IST] PAUSE_GRID set again: timing test failed on an uncaught out-of-memory error; rerun after the running B batch
