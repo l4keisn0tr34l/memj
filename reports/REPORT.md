@@ -1143,3 +1143,13 @@ Computed on CPU across all 1,000 official Memory Maze eval trajectories (5,371,3
 3. **Non-learned geometric picker (`Geom`, `pilot_mm/geom.py`):** Unoccluded 80° FOV frustum over the empty 9×9 arena (`never uses maze_layout`), strictly causal target pose `P[t]` (same pose info as `B`'s query), greedy frustum cover (`k = 8`), evaluated in both normal (`j <= s - 1 - W`) and real-only (`j <= min(s - 1 - W, t0 - 1)`) free-run modes. Tested (`test_geom_picker_causal_and_no_maze_layout`).
 4. **Execution order:** `Geom` seed 0 + official MapProbes run via `scripts/mm_seed0_post.sh` right after the current Seed-0 pass (`Bc, Bh, E, C, G`), before Seeds 1–2.
 5. **Hard rule (user, 26 Dec 2026):** No picker variant may use simulator labels (map, visibility, oracle picks) as a training signal for the main method; supervised answer-key pickers are allowed only as labelled diagnostics / upper bounds.
+
+
+### Memory Maze test result: `mm_Bc_s0` & Picker Probability Diagnostics (`B s0`, `Bc s0`), 26 Dec 2026, 19:12 IST
+- **`mm_Bc_s0` (B without pose in scorer; `results/mm_test/mm_Bc_s0.json`):** 312.0 min train + 24.9 min test eval (normal + `Bc-real` + one-step).
+  - Free-run `h 1–100`: raw **`79.9%`** (vs `A 78.1%`, `B 80.7%`, `D 87.9%`; seen `80.3%` / unseen `79.7%`), **`Bc-real = 79.9%`** (`share real = 99.3%`), **balanced accuracy `74.2%`** (`wall recall 61.7%`, `free recall 86.7%`, `wall F1 62.5%`, monotonic by age `86.2 → 73.7 → 71.1 → 67.0%`), image MSE `0.0172` (worse than `A 0.0167`), object-in-view `77.8%`, `cos(z-hat, z) = 0.349`.
+  - Retrieval diagnostics: `useful rate = 56.5%`, `joint coverage = 62.1%` (`61.8%` real picks), one-step memory joint coverage `82.0%`. Formal `E-real` comparison waits on `mm_E_s0`.
+- **Arsh's pre-top-k picker probability & `D`-best rank diagnostic (`scripts/mm_picker_probs.py`, 102 rollouts across `N ≈ 200, 500, 900`; `results/mm_picker_diag/mm_{B,Bc}_s0.json`):**
+  - `B s0`: `H_norm = 0.842`, `top1·N = 15.4`, `mass_useful = 52.4%` vs `37.5%` base (`1.40×`), `D`-best median rank **`80`** (`41` at `h=1` → `134` at `h=100`), `% in top 8 / 20 / 50 = 12.0% / 22.8% / 39.1%` (`24.5%` top-8 at `h=1` → `5.9%` at `h=100`).
+  - `Bc s0`: `H_norm = 0.918`, `top1·N = 7.6`, `mass_useful = 45.4%` (`1.21×`; `1.38×` at `h=1` → `1.11×` at `h=100`), `D`-best median rank **`164`** (`56` at `h=1` → `220` at `h=100`), `% in top 8 / 20 / 50 = 5.5% / 11.0% / 21.9%` (`22.5%` top-8 at `h=1` → `3.9%` at `h=100`).
+- **`mm_Bh_s0` chunk table measured cleanly (`results/mm_bh_chunks.json`):** `max_k = {1: 128, 2: 512, 4: ∞}` under `6,600 MiB` budget; estimated 50k train time **`9.34 h`** (finishing ~04:35–05:00 IST, 27 Dec).
