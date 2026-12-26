@@ -132,14 +132,21 @@ def evaluate_val_decision(val0: dict, val1: dict, rk0: dict, rk1: dict):
 
     any_picker_pass = any(p["passes"] for p in picker_gains.values())
     all_required = all(v in checks for v in ("A", "B", "Bc"))
-    adopt_lam001 = all_required and collapse_ok and a_ok and any_picker_pass
+    lam001_wins = all_required and collapse_ok and a_ok and any_picker_pass
     return {
         "all_required_present": all_required,
         "collapse_ok": collapse_ok,
         "a_non_regression_ok": a_ok,
         "picker_gains": picker_gains,
-        "adopt_lam001_for_seeds_1_2": adopt_lam001,
-        "selected_lambda": 0.01 if adopt_lam001 else 0.0,
+        "lam001_beats_lam0_on_val": lam001_wins,
+        "val_winner_lambda": 0.01 if lam001_wins else 0.0,
+        "next_action": (
+            "WAIT FOR USER APPROVAL (never mix lambda across seeds): "
+            "Option (a) keep main 3-seed table at lambda=0 and report lambda=0.01 as a separate labelled experiment; "
+            "Option (b) switch main table to lambda=0.01 and re-run Seed 0 of every variant (incl. D, E, C, G, Geom, Bh) before Seeds 1-2."
+            if lam001_wins else
+            "WAIT FOR USER APPROVAL before launching Seeds 1-2 at lambda=0."
+        ),
         "per_variant": checks,
     }
 
@@ -219,9 +226,10 @@ def main():
 
     lines += [
         "",
-        f"**Validation-only decision:** `selected_lambda = {dec['selected_lambda']}` "
+        f"**Validation-only comparison outcome:** `val_winner_lambda = {dec['val_winner_lambda']}` "
         f"(all_required={dec['all_required_present']}, collapse_ok={dec['collapse_ok']}, "
         f"A_non_regression={dec['a_non_regression_ok']}, picker_gains={dec['picker_gains']}).",
+        f"**Next step:** {dec['next_action']}",
         "",
         "## 2. Side-by-Side Test Results (1,000 official test trajectories — REPORTING ONLY, not used for selection)",
         "",

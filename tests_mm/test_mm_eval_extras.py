@@ -236,17 +236,17 @@ def test_val_eval_latent_geometry_and_lam001_decision():
         for v in ("B", "Bc")
     }
     dec_yes = evaluate_val_decision(val0, val1, rk0, rk1)
-    assert dec_yes["adopt_lam001_for_seeds_1_2"] is True and dec_yes["selected_lambda"] == 0.01
+    assert dec_yes["lam001_beats_lam0_on_val"] is True and dec_yes["val_winner_lambda"] == 0.01
 
     # Collapse rejection: z_effective_rank drops below 50% of lam=0
     g_bad = dict(g, z_effective_rank=g["z_effective_rank"] * 0.4)
     val1_bad = dict(val1, Bc={"freerun": fr1, "latent_geometry": g_bad})
     dec_no = evaluate_val_decision(val0, val1_bad, rk0, rk1)
-    assert dec_no["collapse_ok"] is False and dec_no["adopt_lam001_for_seeds_1_2"] is False
+    assert dec_no["collapse_ok"] is False and dec_no["lam001_beats_lam0_on_val"] is False
 
     # A regression > 1 pp rejection
     val1_reg = dict(val1, A={"freerun": dict(fr0, tile_all_h1_100=fr0["tile_all_h1_100"] - 0.015), "latent_geometry": g})
     dec_reg = evaluate_val_decision(val0, val1_reg, rk0, rk1)
-    assert dec_reg["a_non_regression_ok"] is False and dec_reg["adopt_lam001_for_seeds_1_2"] is False
+    assert dec_reg["a_non_regression_ok"] is False and dec_reg["lam001_beats_lam0_on_val"] is False
 
 
