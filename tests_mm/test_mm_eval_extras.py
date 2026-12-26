@@ -191,3 +191,62 @@ def test_geom_picker_causal_and_no_maze_layout():
     assert r_real["retr_frac_real_h1_100"] == 1.0
     assert r_norm["retr_frac_real_h1_100"] < 1.0
 
+
+def test_val_eval_latent_geometry_and_lam001_decision():
+    from pilot_mm.val_eval import latent_geometry
+    from scripts.mm_lam001_table import evaluate_val_decision
+
+    dev = torch.device("cpu")
+    data = _DummyTrajData(n=2, T=50, seed=21)
+    lab = _dummy_lab(n=2, T=50, seed=21)
+    judge = Judge().eval()
+    m = MMWorldModel("Bc", W=8, k=4, lm=0.01).eval()
+
+    g = latent_geometry(m, data, dev, n_traj=2, n_pairs=128)
+    assert g["z_std_per_dim"] > 0.0 and g["z_effective_rank"] > 1.0
+    assert -1.0 <= g["cos_z_different_frames"] <= 1.0
+    assert g["n_frames"] == 100
+
+    # Construct synthetic validation results using real freerun_eval output keys
+    fr0 = freerun_eval(m, judge, data, lab, [0, 1], dev, t0s=(20,), horizon=10, bs_traj=2)
+    fr1 = dict(fr0)
+    fr1["tile_all_h1_100"] = fr0["tile_all_h1_100"] + 0.03
+    fr1["wall_rec_all_h1_100"] = fr0["wall_rec_all_h1_100"] + 0.04
+    fr1["free_rec_all_h1_100"] = fr0["free_rec_all_h1_100"] + 0.02
+    fr1["cos_zhat_z_h1_100"] = 0.55
+
+    val0 = {v: {"freerun": fr0, "latent_geometry": g} for v in ("A", "B", "Bc")}
+    val1 = {
+        "A": {"freerun": dict(fr0, tile_all_h1_100=fr0["tile_all_h1_100"] - 0.005), "latent_geometry": g},
+        "B": {"freerun": fr1, "latent_geometry": g},
+        "Bc": {"freerun": fr1, "latent_geometry": g},
+    }
+    rk0 = {
+        v: {
+            "freerun_d_best_pre_t0": {"overall_h1_100": {"pct_top8": 0.10, "median": 100.0}},
+            "teacher_forced_d_best_pre_t0": {"overall_h1_100": {"pct_top8": 0.25, "median": 35.0}},
+        }
+        for v in ("B", "Bc")
+    }
+    rk1 = {
+        v: {
+            "freerun_d_best_pre_t0": {"overall_h1_100": {"pct_top8": 0.20, "median": 45.0}},
+            "teacher_forced_d_best_pre_t0": {"overall_h1_100": {"pct_top8": 0.25, "median": 35.0}},
+        }
+        for v in ("B", "Bc")
+    }
+    dec_yes = evaluate_val_decision(val0, val1, rk0, rk1)
+    assert dec_yes["adopt_lam001_for_seeds_1_2"] is True and dec_yes["selected_lambda"] == 0.01
+
+    # Collapse rejection: z_effective_rank drops below 50% of lam=0
+    g_bad = dict(g, z_effective_rank=g["z_effective_rank"] * 0.4)
+    val1_bad = dict(val1, Bc={"freerun": fr1, "latent_geometry": g_bad})
+    dec_no = evaluate_val_decision(val0, val1_bad, rk0, rk1)
+    assert dec_no["collapse_ok"] is False and dec_no["adopt_lam001_for_seeds_1_2"] is False
+
+    # A regression > 1 pp rejection
+    val1_reg = dict(val1, A={"freerun": dict(fr0, tile_all_h1_100=fr0["tile_all_h1_100"] - 0.015), "latent_geometry": g})
+    dec_reg = evaluate_val_decision(val0, val1_reg, rk0, rk1)
+    assert dec_reg["a_non_regression_ok"] is False and dec_reg["adopt_lam001_for_seeds_1_2"] is False
+
+

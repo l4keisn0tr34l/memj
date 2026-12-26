@@ -52,6 +52,8 @@ def rank_summary(ranks):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("run")
+    ap.add_argument("--split", choices=("eval", "val"), default="eval")
+    ap.add_argument("--tag", default=None, help="output filename stem (defaults to run basename)")
     ap.add_argument("--n_traj", type=int, default=34)
     ap.add_argument("--out_json", default=None)
     ap.add_argument("--fig_dir", default="figures/mm_picker_diag")
@@ -64,10 +66,11 @@ def main():
         torch.set_num_threads(4)
 
     m, variant, name = load_run(args.run, dev)
+    stem = args.tag or name
     man = ds.load_manifest()
-    names = man["eval"][:args.n_traj]
-    data = ds.TrajData(names, "eval", with_oracle=False)
-    lab = ds.load_labels(names, "eval", keys=("vis",))
+    names = man[args.split][:args.n_traj]
+    data = ds.TrajData(names, args.split, with_oracle=False)
+    lab = ds.load_labels(names, args.split, keys=("vis",))
 
     W = m.W
     nt = len(T0S)
@@ -198,7 +201,10 @@ def main():
 
     out = {
         "run": name,
+        "tag": stem,
         "variant": variant,
+        "lm": float(m.lm),
+        "split": args.split,
         "n_rollouts": len(names) * nt,
         "freerun_d_best_pre_t0": {
             "overall_h1_100": rank_summary(fr_all),
@@ -227,7 +233,7 @@ def main():
         },
     }
 
-    out_json = args.out_json or os.path.join("results/mm_picker_diag", f"{name}_tf_vs_fr.json")
+    out_json = args.out_json or os.path.join("results/mm_picker_diag", f"{stem}_tf_vs_fr.json")
     os.makedirs(os.path.dirname(out_json), exist_ok=True)
     with open(out_json, "w") as f:
         json.dump(out, f, indent=2)
@@ -299,10 +305,10 @@ def main():
     ax.grid(True, alpha=0.25)
     ax.legend(loc="lower left", fontsize=8, framealpha=0.92)
 
-    fig.suptitle(f"{name} ({variant}) — Decisive Drift Test: Free-Run vs. Teacher-Forced D-Best Rank ({len(names)*nt} rollouts)",
+    fig.suptitle(f"{stem} ({variant}, λ={m.lm:g}, {args.split}) — Decisive Drift Test: Free-Run vs. Teacher-Forced D-Best Rank ({len(names)*nt} rollouts)",
                  fontsize=13, fontweight="bold")
     fig.tight_layout(rect=[0, 0, 1, 0.95])
-    f_out = os.path.join(args.fig_dir, f"{name}_tf_vs_fr_rank.png")
+    f_out = os.path.join(args.fig_dir, f"{stem}_tf_vs_fr_rank.png")
     fig.savefig(f_out, dpi=150)
     plt.close(fig)
     print(f"Wrote {f_out} in {time.time() - t_start:.1f}s", flush=True)

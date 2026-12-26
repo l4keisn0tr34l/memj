@@ -96,6 +96,8 @@ def plot_hist_panel(ax, u_use, u_not, title, stats_text):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("run")
+    ap.add_argument("--split", choices=("eval", "val"), default="eval")
+    ap.add_argument("--tag", default=None, help="output filename stem (defaults to run basename)")
     ap.add_argument("--n_traj", type=int, default=34, help="34 trajs x 3 t0s = 102 free-run rollouts")
     ap.add_argument("--out_json", default=None)
     ap.add_argument("--fig_dir", default="figures/mm_picker_diag")
@@ -108,10 +110,11 @@ def main():
         torch.set_num_threads(6)
 
     m, variant, name = load_run(args.run, dev)
+    stem = args.tag or name
     man = ds.load_manifest()
-    names = man["eval"][:args.n_traj]
-    data = ds.TrajData(names, "eval", with_oracle=False)
-    lab = ds.load_labels(names, "eval", keys=("vis",))
+    names = man[args.split][:args.n_traj]
+    data = ds.TrajData(names, args.split, with_oracle=False)
+    lab = ds.load_labels(names, args.split, keys=("vis",))
 
     # Per-(t0_group, h) metric accumulators
     # Store lists for histogram points to avoid unbounded RAM:
@@ -249,7 +252,10 @@ def main():
     all_ranks = np.concatenate([np.asarray(d_ranks_by_t0[t0], dtype=np.int32) for t0 in T0S])
     summary = {
         "run": name,
+        "tag": stem,
         "variant": variant,
+        "lm": float(m.lm),
+        "split": args.split,
         "n_trajectories": len(names),
         "t0s": list(T0S),
         "n_rollouts": len(names) * len(T0S),
@@ -272,7 +278,7 @@ def main():
         },
     }
 
-    out_json = args.out_json or os.path.join("results/mm_picker_diag", f"{name}.json")
+    out_json = args.out_json or os.path.join("results/mm_picker_diag", f"{stem}.json")
     os.makedirs(os.path.dirname(out_json), exist_ok=True)
     with open(out_json, "w") as f:
         json.dump(summary, f, indent=2)
@@ -313,10 +319,10 @@ def main():
     ax_c.grid(True, alpha=0.25)
     ax_c.legend(loc="lower right", fontsize=8)
 
-    fig.suptitle(f"{name} ({variant}) — Pre-top-k Softmax Probabilities p × N by Free-Run Horizon ({len(names)*nt} rollouts)",
+    fig.suptitle(f"{stem} ({variant}, λ={m.lm:g}, {args.split}) — Pre-top-k Softmax Probabilities p × N by Free-Run Horizon ({len(names)*nt} rollouts)",
                  fontsize=13, fontweight="bold")
     fig.tight_layout(rect=[0, 0, 1, 0.95])
-    f1 = os.path.join(args.fig_dir, f"{name}_by_horizon.png")
+    f1 = os.path.join(args.fig_dir, f"{stem}_by_horizon.png")
     fig.savefig(f1, dpi=150)
     plt.close(fig)
 
@@ -353,10 +359,10 @@ def main():
     ax2.set_title("Useful Prob Mass (solid) vs Uniform Base (dashed)", fontsize=10, fontweight="bold")
     ax2.set_xlabel("Horizon h"); ax2.set_ylabel("Probability Mass"); ax2.set_ylim(0, 1.05); ax2.grid(True, alpha=0.25); ax2.legend(fontsize=7.5)
 
-    fig.suptitle(f"{name} ({variant}) — Pre-top-k Softmax Probabilities p × N by Candidate Count ({len(names)*nt} rollouts)",
+    fig.suptitle(f"{stem} ({variant}, λ={m.lm:g}, {args.split}) — Pre-top-k Softmax Probabilities p × N by Candidate Count ({len(names)*nt} rollouts)",
                  fontsize=13, fontweight="bold")
     fig.tight_layout(rect=[0, 0, 1, 0.95])
-    f2 = os.path.join(args.fig_dir, f"{name}_by_N.png")
+    f2 = os.path.join(args.fig_dir, f"{stem}_by_N.png")
     fig.savefig(f2, dpi=150)
     plt.close(fig)
 
@@ -431,10 +437,10 @@ def main():
     ax.grid(True, alpha=0.25)
     ax.legend(loc="upper right", fontsize=8.5, framealpha=0.92)
 
-    fig.suptitle(f"{name} ({variant}) — Rank of D's Best Single Memory in Picker Softmax ({len(names)*nt} rollouts)",
+    fig.suptitle(f"{stem} ({variant}, λ={m.lm:g}, {args.split}) — Rank of D's Best Single Memory in Picker Softmax ({len(names)*nt} rollouts)",
                  fontsize=13, fontweight="bold")
     fig.tight_layout(rect=[0, 0, 1, 0.95])
-    f3 = os.path.join(args.fig_dir, f"{name}_d_best_rank.png")
+    f3 = os.path.join(args.fig_dir, f"{stem}_d_best_rank.png")
     fig.savefig(f3, dpi=150)
     plt.close(fig)
     print(f"Wrote {f1}, {f2}, and {f3} in {time.time() - t_start:.1f}s", flush=True)
