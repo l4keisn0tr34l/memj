@@ -209,44 +209,99 @@ def test_val_eval_latent_geometry_and_lam001_decision():
 
     # Construct synthetic validation results using real freerun_eval output keys
     fr0 = freerun_eval(m, judge, data, lab, [0, 1], dev, t0s=(20,), horizon=10, bs_traj=2)
+    fr0 = dict(fr0, cos_zhat_z_h1_100=0.25, imgmse_h1_100=0.0160)
     fr1 = dict(fr0)
-    fr1["tile_all_h1_100"] = fr0["tile_all_h1_100"] + 0.03
-    fr1["wall_rec_all_h1_100"] = fr0["wall_rec_all_h1_100"] + 0.04
-    fr1["free_rec_all_h1_100"] = fr0["free_rec_all_h1_100"] + 0.02
-    fr1["cos_zhat_z_h1_100"] = 0.55
+    fr1["tile_all_h1_100"] = fr0["tile_all_h1_100"] + 0.015          # +1.5 pp (>= 1.0 pp)
+    fr1["wall_rec_all_h1_100"] = fr0["wall_rec_all_h1_100"] + 0.020
+    fr1["free_rec_all_h1_100"] = fr0["free_rec_all_h1_100"] + 0.010  # bal +1.5 pp (>= 1.0 pp)
+    fr1["cos_zhat_z_h1_100"] = 0.45                                  # positive cos_margin gain
+    fr1["imgmse_h1_100"] = 0.0220                                    # +37.5% FR MSE: must NOT veto!
 
-    val0 = {v: {"freerun": fr0, "latent_geometry": g} for v in ("A", "B", "Bc")}
+    os0 = {"imgmse_zhat": 0.00200}
+    os1 = {"imgmse_zhat": 0.00208}                                   # +4.0% (<= 5% one-step MSE check)
+
+    val0 = {v: {"freerun": fr0, "onestep": os0, "latent_geometry": g} for v in ("A", "B", "Bc")}
     val1 = {
-        "A": {"freerun": dict(fr0, tile_all_h1_100=fr0["tile_all_h1_100"] - 0.005), "latent_geometry": g},
-        "B": {"freerun": fr1, "latent_geometry": g},
-        "Bc": {"freerun": fr1, "latent_geometry": g},
+        "A": {"freerun": dict(fr0, tile_all_h1_100=fr0["tile_all_h1_100"] - 0.005), "onestep": os1, "latent_geometry": g},
+        "B": {"freerun": fr1, "onestep": os1, "latent_geometry": g},
+        "Bc": {"freerun": dict(fr0, tile_all_h1_100=fr0["tile_all_h1_100"] - 0.003), "onestep": os1, "latent_geometry": g},
     }
     rk0 = {
         v: {
             "freerun_d_best_pre_t0": {"overall_h1_100": {"pct_top8": 0.10, "median": 100.0}},
             "teacher_forced_d_best_pre_t0": {"overall_h1_100": {"pct_top8": 0.25, "median": 35.0}},
+            "freerun_tied_max_cov_pre_t0": {"overall_h1_100": {"pct_top8": 0.20, "median": 50.0}},
         }
         for v in ("B", "Bc")
     }
     rk1 = {
         v: {
-            "freerun_d_best_pre_t0": {"overall_h1_100": {"pct_top8": 0.20, "median": 45.0}},
+            "freerun_d_best_pre_t0": {"overall_h1_100": {"pct_top8": 0.18, "median": 55.0}},
             "teacher_forced_d_best_pre_t0": {"overall_h1_100": {"pct_top8": 0.25, "median": 35.0}},
+            "freerun_tied_max_cov_pre_t0": {"overall_h1_100": {"pct_top8": 0.34, "median": 24.0}},
         }
         for v in ("B", "Bc")
     }
     dec_yes = evaluate_val_decision(val0, val1, rk0, rk1)
     assert dec_yes["lam001_beats_lam0_on_val"] is True and dec_yes["val_winner_lambda"] == 0.01
 
+    # Sub-1.0 pp gain (+0.6 pp) must NOT trigger a win
+    fr_small = dict(fr1, tile_all_h1_100=fr0["tile_all_h1_100"] + 0.006)
+    dec_small = evaluate_val_decision(val0, dict(val1, B={"freerun": fr_small, "onestep": os1, "latent_geometry": g}), rk0, rk1)
+    assert dec_small["lam001_beats_lam0_on_val"] is False
+
+    # Picker regression > 0.5 pp on Bc (-0.7 pp) must veto even if B gained +1.5 pp
+    fr_bcreg = dict(fr0, tile_all_h1_100=fr0["tile_all_h1_100"] - 0.007)
+    dec_bcreg = evaluate_val_decision(val0, dict(val1, Bc={"freerun": fr_bcreg, "onestep": os1, "latent_geometry": g}), rk0, rk1)
+    assert dec_bcreg["no_picker_regression_0p5pp_ok"] is False and dec_bcreg["lam001_beats_lam0_on_val"] is False
+
+    # 5% one-step MSE check failure (+6% one-step MSE) must veto
+    os_bad = {"imgmse_zhat": 0.00212}
+    dec_mse = evaluate_val_decision(val0, dict(val1, B={"freerun": fr1, "onestep": os_bad, "latent_geometry": g}), rk0, rk1)
+    assert dec_mse["onestep_mse_5pct_ok"] is False and dec_mse["lam001_beats_lam0_on_val"] is False
+
+    # Negative cos_margin gain (anisotropy inflation eating raw FR cos) must veto
+    g_aniso = dict(g, cos_z_different_frames=g["cos_z_different_frames"] + 0.30)
+    dec_cm = evaluate_val_decision(val0, dict(val1, B={"freerun": fr1, "onestep": os1, "latent_geometry": g_aniso}), rk0, rk1)
+    assert dec_cm["picker_gains"]["B"]["cos_margin_up"] is False and dec_cm["lam001_beats_lam0_on_val"] is False
+
     # Collapse rejection: z_effective_rank drops below 50% of lam=0
     g_bad = dict(g, z_effective_rank=g["z_effective_rank"] * 0.4)
-    val1_bad = dict(val1, Bc={"freerun": fr1, "latent_geometry": g_bad})
+    val1_bad = dict(val1, Bc={"freerun": fr0, "onestep": os1, "latent_geometry": g_bad})
     dec_no = evaluate_val_decision(val0, val1_bad, rk0, rk1)
     assert dec_no["collapse_ok"] is False and dec_no["lam001_beats_lam0_on_val"] is False
 
     # A regression > 1 pp rejection
-    val1_reg = dict(val1, A={"freerun": dict(fr0, tile_all_h1_100=fr0["tile_all_h1_100"] - 0.015), "latent_geometry": g})
+    val1_reg = dict(val1, A={"freerun": dict(fr0, tile_all_h1_100=fr0["tile_all_h1_100"] - 0.015), "onestep": os1, "latent_geometry": g})
     dec_reg = evaluate_val_decision(val0, val1_reg, rk0, rk1)
     assert dec_reg["a_non_regression_ok"] is False and dec_reg["lam001_beats_lam0_on_val"] is False
+
+
+def test_random_chance_topk_and_E_scorer_matching():
+    from scripts.mm_picker_probs import random_chance_topk, scorer_logits_all
+
+    # Single item m=1 reduces exactly to min(k, N) / N
+    assert abs(random_chance_topk(500, 1, 8) - 8.0 / 500.0) < 1e-12
+    assert random_chance_topk(6, 1, 8) == 1.0
+    # Pigeonhole: N=10, m=4, k=8 -> 1.0
+    assert random_chance_topk(10, 4, 8) == 1.0
+    # Exact 2-tie check: N=10, m=2, k=3 -> 1 - (8/10)*(7/9)*(6/8) = 1 - 7/15 = 8/15
+    assert abs(random_chance_topk(10, 2, 3) - 8.0 / 15.0) < 1e-12
+
+    # Variant E random scorer_logits_all matches exact top-k chosen by pred.features(..., gen)
+    dev = torch.device("cpu")
+    m_e = MMWorldModel("E", W=8, k=4, lm=0.0).eval()
+    H = torch.randn(3, 30, DZ)
+    A = torch.randint(0, 6, (3, 30))
+    P = torch.rand(3, 30, 4)
+    t_idx = torch.tensor([[20], [22], [25]])
+    gen = torch.Generator(device=dev).manual_seed(99)
+    sc = scorer_logits_all(m_e.predictor, H, A, P, t_idx, gen=gen)
+    _, info = m_e.predictor.features(H, A, P, t_idx, None, gen)
+    for r in range(3):
+        jmax = int(t_idx[r, 0]) - 8
+        top4_diag = set(torch.topk(sc[r, :jmax + 1], 4).indices.tolist())
+        top4_feat = set(info["sel"][r, 0].tolist())
+        assert top4_diag == top4_feat
 
 

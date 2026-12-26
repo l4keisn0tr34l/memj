@@ -45,6 +45,14 @@ Every hypothesis below is grounded in verified diagnostic measurements and speci
 - **Observation (`REPORT.md` §4.6):** Both `mm_A_s0` (`78.1%`) and `mm_B_s0` (`80.7%`) score below the static per-tile prior (`83.15%`) under the sharp-frame pixel judge, even though balanced accuracy (`+4.1 pp`) and wall recall (`+7.8 pp`) show a strong `B > A` gain.
 - **Minimum test (`pilot_mm/probes.py` ready):** Run `ZProbe` on `A, B, D, Bc, Bh, E, C, G` (seed 0) immediately after Pass 1 finishes to separate true latent-dynamics accuracy from decoder/judge blur loss.
 
+### H5 (Main Next-Stage Candidate) — Longer Training Rollouts (`rollout_len > W`, e.g. `L = 24–32`)
+- **Full proposal & VRAM/cost math:** [LONGER_ROLLOUT_PROPOSAL.md](file:///home/aarnav/attjep/LONGER_ROLLOUT_PROPOSAL.md) *(proposal only — not started)*.
+- **Core observation:** On Memory Maze 9×9, oracle `D` beats no-memory `A` by only `+1.9 pp` on 1-step TF `memory` tiles (`81.5%` vs `79.6%`) yet by **`+9.8 pp`** (`87.9%` vs `78.1%`, `3.1×` lower MSE) in 100-step free-run. Because `rollout_len = 4 < W = 16`, `12–15` real frames remain in the window throughout training rollouts—never reaching the `h > W` all-`z-hat` window regime (`84%` of free-run evaluation) and starving `qnet/knet` of end-to-end gradient.
+- **8 GB-feasible design:** Iso-decoded-frame budget (`nR = 2, L = 32` → identical `1,536` decoded frames/step, `50%` of rollout steps strictly beyond `W = 16`, `~5.6–5.9 GiB` peak VRAM, `+12–18%` step time).
+
+### Open Post-Seed-0 Framing Decision — The "Pose-Free Claim" Issue
+- Documented in [LONGER_ROLLOUT_PROPOSAL.md](file:///home/aarnav/attjep/LONGER_ROLLOUT_PROPOSAL.md#L97-L125): `Bc` and `Bh` currently omit pose only from `qnet/knet` while still feeding ground-truth `(agent_pos, agent_dir)` into window tokens `X` and memory tokens `mtok`. After Seed 0 + `Geom` + `MapProbe`, choose explicitly between **(F1) Truly pose-free visual world model** (no pose in `X`, `mtok`, or scorer), **(F2) Drifting/action-integrated odometry** (where `Geom`/`B` drift and content retrieval re-anchors), or **(F3) Privileged-pose training → pose-free deployment**.
+
 ---
 
 ## 3. Execution Queue & Decision Gates

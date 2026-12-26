@@ -41,19 +41,40 @@ HORIZONS_HIST = (1, 20, 25, 50, 100)
 HORIZON = 100
 
 
+def random_chance_topk(N: int, m: int, k: int) -> float:
+    """Exact hypergeometric P(>=1 of m tied optimal items lands in a uniform random top-k draw from N candidates)."""
+    if N <= 0 or m <= 0:
+        return 0.0
+    if k >= N or m > N - k:
+        return 1.0
+    p_none = 1.0
+    for r in range(k):
+        p_none *= (N - m - r) / (N - r)
+    return 1.0 - p_none
+
+
 @torch.no_grad()
-def scorer_logits_all(pred, H, A, P, t):
+def scorer_logits_all(pred, H, A, P, t, gen=None):
     """Exact pre-top-k scorer logits [R, T] for single step t [R, 1], matching pilot/models.py WindowPredictor.select."""
     if pred.retrieval == "learned":
         X = pred.emb(H, A, P)
         q = pred.qnet(_gather_t(X, t))                                    # [R, 1, dq]
         key = pred.knet(pred.mem_z(H) + pred.emb.pose(P))                 # [R, T, dq]
+        return torch.einsum("nmd,ntd->nmt", q, key).float()[:, 0, :] / math.sqrt(pred.dq)
     elif pred.retrieval == "learned_content":
         q_in, k_in = pred.content_qk_inputs(H, A, t)
         q, key = pred.qnet(q_in), pred.knet(k_in)
+        return torch.einsum("nmd,ntd->nmt", q, key).float()[:, 0, :] / math.sqrt(pred.dq)
+    elif pred.retrieval == "random":
+        # Clone generator state so E's diagnostic ranking matches the exact random draw inside pred.features(..., gen)
+        if gen is not None:
+            g = torch.Generator(device=H.device)
+            g.set_state(gen.get_state())
+        else:
+            g = None
+        return torch.rand((H.shape[0], t.shape[1], H.shape[1]), device=H.device, generator=g).float()[:, 0, :]
     else:
         raise ValueError(f"Unsupported retrieval mode for scorer diagnostic: {pred.retrieval}")
-    return torch.einsum("nmd,ntd->nmt", q, key).float()[:, 0, :] / math.sqrt(pred.dq)
 
 
 def load_run(run_dir, dev):
@@ -125,11 +146,16 @@ def main():
 
     # Per-step scalar metrics: indexed by (t0, h_idx 0..99)
     metric_keys = ("norm_ent", "top1_pN", "mass_useful", "mass_useless", "useful_base_rate", "mass_real", "n_cand",
-                   "d_best_in_top8", "d_best_in_top20", "d_best_in_top50", "d_best_rank_norm")
+                   "d_best_in_top8", "d_best_in_top20", "d_best_in_top50", "d_best_rank_norm",
+                   "n_max_cov_ties", "tied_best_in_top8", "tied_best_in_top20", "tied_best_in_top50",
+                   "chance_single_top8", "chance_single_top20", "chance_single_top50",
+                   "chance_tied_top8", "chance_tied_top20", "chance_tied_top50", "chance_tied_exp_rank")
     step_sum = {t0: {k: np.zeros(HORIZON, dtype=np.float64) for k in metric_keys} for t0 in T0S}
     step_cnt = {t0: np.zeros(HORIZON, dtype=np.int64) for t0 in T0S}
     d_ranks_by_t0 = {t0: [] for t0 in T0S}
     d_ranks_by_h = {h: [] for h in HORIZONS_HIST}
+    tied_ranks_by_t0 = {t0: [] for t0 in T0S}
+    tied_ranks_by_h = {h: [] for h in HORIZONS_HIST}
 
     gen = torch.Generator(device=dev).manual_seed(0)
     nt = len(T0S)
@@ -158,7 +184,7 @@ def main():
                 h_step = i + 1
                 s = t0 + i
                 t_idx = (s - 1)[:, None]
-                scores_all = scorer_logits_all(m.predictor, H, Ar, Pr, t_idx).cpu().numpy()  # [R, T]
+                scores_all = scorer_logits_all(m.predictor, H, Ar, Pr, t_idx, gen=gen).cpu().numpy()  # [R, T]
                 h_feat, _ = m.predictor.features(H, Ar, Pr, t_idx, None, gen)
                 zhat = m.head(h_feat[:, 0]).float()
                 H[rr, s] = zhat
@@ -176,21 +202,29 @@ def main():
                     if not seen_m.any():
                         continue
 
+                    # Useful = candidate j (0..N-1) shows >= 1 needed tile of target s
+                    cov_counts = (vis_ep[:N] & seen_m[None, :]).sum(axis=1)
+                    n_real = min(N, t0_val)
+                    rc = cov_counts[:n_real]
+                    if len(rc) == 0 or rc.max() == 0:
+                        continue
+                    useful = cov_counts > 0
+
                     sc = scores_all[r_idx, :N].astype(np.float64)
                     sc = sc - sc.max()
                     ex = np.exp(sc)
                     p = ex / ex.sum()
                     pN = p * N
 
-                    # Useful = candidate j (0..N-1) shows >= 1 needed tile of target s
-                    cov_counts = (vis_ep[:N] & seen_m[None, :]).sum(axis=1)
-                    useful = cov_counts > 0
-                    # D's best single memory (highest target-tile coverage among real pre-t0 candidates,
-                    # most recent wins ties — identical to oracle_freerun pick #1)
-                    n_real = min(N, t0_val)
-                    rc = cov_counts[:n_real]
-                    d_best = n_real - 1 - int(np.argmax(rc[::-1]))
+                    # 1. Single D-best (< t0, most recent breaks ties — identical to oracle_freerun pick #1)
+                    mx_cov = int(rc.max())
+                    ties = np.nonzero(rc == mx_cov)[0]
+                    m_ties = int(len(ties))
+                    d_best = int(ties[-1])
                     d_rank = 1 + int((sc > sc[d_best]).sum())             # 1-indexed rank in picker's softmax
+                    # 2. Tie-aware best rank among ALL equally-optimal max-coverage pre-t0 memories
+                    tied_best_sc = float(sc[ties].max())
+                    tied_rank = 1 + int((sc > tied_best_sc).sum())
 
                     ent = -np.sum(p * np.log(np.clip(p, 1e-15, 1.0))) / math.log(N)
                     top1 = float(pN.max())
@@ -211,8 +245,20 @@ def main():
                     st["d_best_in_top20"][i] += float(d_rank <= 20)
                     st["d_best_in_top50"][i] += float(d_rank <= 50)
                     st["d_best_rank_norm"][i] += d_rank / N
+                    st["n_max_cov_ties"][i] += m_ties
+                    st["tied_best_in_top8"][i] += float(tied_rank <= 8)
+                    st["tied_best_in_top20"][i] += float(tied_rank <= 20)
+                    st["tied_best_in_top50"][i] += float(tied_rank <= 50)
+                    st["chance_single_top8"][i] += random_chance_topk(N, 1, 8)
+                    st["chance_single_top20"][i] += random_chance_topk(N, 1, 20)
+                    st["chance_single_top50"][i] += random_chance_topk(N, 1, 50)
+                    st["chance_tied_top8"][i] += random_chance_topk(N, m_ties, 8)
+                    st["chance_tied_top20"][i] += random_chance_topk(N, m_ties, 20)
+                    st["chance_tied_top50"][i] += random_chance_topk(N, m_ties, 50)
+                    st["chance_tied_exp_rank"][i] += (N + 1.0) / (m_ties + 1.0)
                     step_cnt[t0_val][i] += 1
                     d_ranks_by_t0[t0_val].append(d_rank)
+                    tied_ranks_by_t0[t0_val].append(tied_rank)
 
                     if h_step in by_h:
                         u_use = pN[useful].astype(np.float32)
@@ -222,6 +268,7 @@ def main():
                         by_n[t0_val]["use"].append(u_use)
                         by_n[t0_val]["not"].append(u_not)
                         d_ranks_by_h[h_step].append(d_rank)
+                        tied_ranks_by_h[h_step].append(tied_rank)
 
             print(f"[{name}] {min(a + 4, len(names))}/{len(names)} trajs ({time.time() - t_start:.1f}s)", flush=True)
 
@@ -250,6 +297,8 @@ def main():
         }
 
     all_ranks = np.concatenate([np.asarray(d_ranks_by_t0[t0], dtype=np.int32) for t0 in T0S])
+    all_tied_ranks = np.concatenate([np.asarray(tied_ranks_by_t0[t0], dtype=np.int32) for t0 in T0S])
+    ov = summarize_slice(T0S, np.arange(HORIZON))
     summary = {
         "run": name,
         "tag": stem,
@@ -259,7 +308,7 @@ def main():
         "n_trajectories": len(names),
         "t0s": list(T0S),
         "n_rollouts": len(names) * len(T0S),
-        "overall_h1_100": summarize_slice(T0S, np.arange(HORIZON)),
+        "overall_h1_100": ov,
         "by_horizon": {str(h): summarize_slice(T0S, np.array([h - 1])) for h in HORIZONS_HIST},
         "by_N_group_all_h": {str(t0): summarize_slice([t0], np.arange(HORIZON)) for t0 in T0S},
         "by_N_group_hist_h": {str(t0): summarize_slice([t0], np.array([h - 1 for h in HORIZONS_HIST])) for t0 in T0S},
@@ -268,11 +317,28 @@ def main():
             "by_horizon": {str(h): rank_stats(d_ranks_by_h[h]) for h in HORIZONS_HIST},
             "by_N_group": {str(t0): rank_stats(d_ranks_by_t0[t0]) for t0 in T0S},
         },
+        "d_best_tied_max_cov_rank": {
+            "overall_h1_100": rank_stats(all_tied_ranks),
+            "by_horizon": {str(h): rank_stats(tied_ranks_by_h[h]) for h in HORIZONS_HIST},
+            "by_N_group": {str(t0): rank_stats(tied_ranks_by_t0[t0]) for t0 in T0S},
+            "mean_num_ties": ov["n_max_cov_ties"],
+            "random_chance_baseline": {
+                "single_top8": ov["chance_single_top8"],
+                "single_top20": ov["chance_single_top20"],
+                "single_top50": ov["chance_single_top50"],
+                "tied_top8": ov["chance_tied_top8"],
+                "tied_top20": ov["chance_tied_top20"],
+                "tied_top50": ov["chance_tied_top50"],
+                "tied_expected_mean_rank": ov["chance_tied_exp_rank"],
+            },
+        },
         "per_step_curves": {
             str(t0): {
                 k: (step_sum[t0][k] / np.maximum(step_cnt[t0], 1)).tolist()
                 for k in ("norm_ent", "top1_pN", "mass_useful", "useful_base_rate", "mass_real",
-                          "d_best_in_top8", "d_best_in_top20", "d_best_in_top50")
+                          "d_best_in_top8", "d_best_in_top20", "d_best_in_top50",
+                          "tied_best_in_top8", "tied_best_in_top20", "tied_best_in_top50",
+                          "chance_single_top8", "chance_tied_top8")
             }
             for t0 in T0S
         },

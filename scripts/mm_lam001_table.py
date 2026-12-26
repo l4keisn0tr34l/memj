@@ -62,9 +62,17 @@ def _delta(v1, v0, mult=1.0, fmt="+.1f"):
 
 
 def evaluate_val_decision(val0: dict, val1: dict, rk0: dict, rk1: dict):
-    """Apply the pre-registered validation-only decision rule for lambda = 0 vs lambda = 0.01."""
+    """Apply the pre-registered validation-only decision rule for lambda = 0 vs lambda = 0.01 (user, 27 Dec):
+      - No collapse: z_std >= 0.5x and z_effective_rank >= 0.5x of lambda=0 on every evaluated variant.
+      - 5% one-step image-MSE check: val onestep imgmse_zhat <= 1.05x lambda=0 (free-run imgmse is reported, NOT a veto).
+      - A non-regression: val FR raw acc within 1.0 pp (delta_raw_pp >= -1.0).
+      - No picker regression > 0.5 pp: every evaluated picker has delta_raw_pp >= -0.5 and delta_bal_pp >= -0.5.
+      - At least one picker gains >= +1.0 pp on BOTH val FR raw AND val FR balanced, with positive cos_margin gain
+        and improved val FR Top-8 recall / median rank.
+    """
     checks = {}
     collapse_ok = True
+    onestep_mse_ok = True
     for v in VARIANTS_ORDER:
         if v not in val0 or v not in val1:
             continue
@@ -72,6 +80,10 @@ def evaluate_val_decision(val0: dict, val1: dict, rk0: dict, rk1: dict):
         std_ok = g1["z_std_per_dim"] >= 0.5 * g0["z_std_per_dim"]
         rank_ok = g1["z_effective_rank"] >= 0.5 * g0["z_effective_rank"]
         fr0, fr1 = val0[v]["freerun"], val1[v]["freerun"]
+        os0, os1 = val0[v].get("onestep", {}), val1[v].get("onestep", {})
+        os_mse0 = os0.get("imgmse_zhat")
+        os_mse1 = os1.get("imgmse_zhat")
+        mse_5pct_ok = True if (os_mse0 is None or os_mse1 is None) else (os_mse1 <= 1.05 * os_mse0)
         d_raw = (fr1["tile_all_h1_100"] - fr0["tile_all_h1_100"]) * 100.0
         d_bal = (_bal(fr1) - _bal(fr0)) * 100.0
         d_wrec = (fr1.get("wall_rec_all_h1_100", float("nan")) - fr0.get("wall_rec_all_h1_100", float("nan"))) * 100.0
@@ -79,9 +91,16 @@ def evaluate_val_decision(val0: dict, val1: dict, rk0: dict, rk1: dict):
         cos1 = fr1["cos_zhat_z_h1_100"]
         diff0 = g0["cos_z_different_frames"]
         diff1 = g1["cos_z_different_frames"]
+        m0 = cos0 - diff0
+        m1 = cos1 - diff1
         entry = {
             "collapse_std_ok": std_ok,
             "collapse_rank_ok": rank_ok,
+            "onestep_mse_5pct_ok": mse_5pct_ok,
+            "val_onestep_mse_lam0": os_mse0,
+            "val_onestep_mse_lam001": os_mse1,
+            "val_freerun_mse_lam0_no_veto": fr0.get("imgmse_h1_100"),
+            "val_freerun_mse_lam001_no_veto": fr1.get("imgmse_h1_100"),
             "val_raw_lam0": fr0["tile_all_h1_100"],
             "val_raw_lam001": fr1["tile_all_h1_100"],
             "delta_raw_pp": d_raw,
@@ -93,8 +112,9 @@ def evaluate_val_decision(val0: dict, val1: dict, rk0: dict, rk1: dict):
             "fr_cos_lam001": cos1,
             "cos_diff_lam0": diff0,
             "cos_diff_lam001": diff1,
-            "cos_margin_lam0": cos0 - diff0,
-            "cos_margin_lam001": cos1 - diff1,
+            "cos_margin_lam0": m0,
+            "cos_margin_lam001": m1,
+            "cos_margin_gain": m1 - m0,
         }
         if v in rk0 and v in rk1:
             r0 = rk0[v]["freerun_d_best_pre_t0"]["overall_h1_100"]
@@ -112,31 +132,61 @@ def evaluate_val_decision(val0: dict, val1: dict, rk0: dict, rk1: dict):
                 "val_tf_med_rank_lam0": t0["median"],
                 "val_tf_med_rank_lam001": t1["median"],
             })
+            if "freerun_tied_max_cov_pre_t0" in rk0[v] and "freerun_tied_max_cov_pre_t0" in rk1[v]:
+                rt0 = rk0[v]["freerun_tied_max_cov_pre_t0"]["overall_h1_100"]
+                rt1 = rk1[v]["freerun_tied_max_cov_pre_t0"]["overall_h1_100"]
+                entry.update({
+                    "val_fr_tied_top8_lam0": rt0["pct_top8"],
+                    "val_fr_tied_top8_lam001": rt1["pct_top8"],
+                    "delta_fr_tied_top8_pp": (rt1["pct_top8"] - rt0["pct_top8"]) * 100.0,
+                    "val_fr_tied_med_rank_lam0": rt0["median"],
+                    "val_fr_tied_med_rank_lam001": rt1["median"],
+                })
         if not (std_ok and rank_ok):
             collapse_ok = False
+        if not mse_5pct_ok:
+            onestep_mse_ok = False
         checks[v] = entry
 
     a_ok = ("A" in checks) and (checks["A"]["delta_raw_pp"] >= -1.0)
+    picker_present = [v for v in PICKER_VARIANTS if v in checks]
+    no_picker_reg = all(
+        (checks[v]["delta_raw_pp"] >= -0.5) and (checks[v]["delta_bal_pp"] >= -0.5)
+        for v in picker_present
+    )
     picker_gains = {}
-    for v in PICKER_VARIANTS:
-        if v not in checks:
-            continue
+    for v in picker_present:
         c = checks[v]
-        acc_up = (c["delta_raw_pp"] > 0.0) and (c["delta_bal_pp"] > 0.0)
-        rank_up = (
-            "val_fr_top8_lam001" in c
-            and c["val_fr_top8_lam001"] > c["val_fr_top8_lam0"]
-            and c["val_fr_med_rank_lam001"] < c["val_fr_med_rank_lam0"]
-        )
-        picker_gains[v] = {"acc_up": acc_up, "rank_up": rank_up, "passes": acc_up and rank_up}
+        acc_up = (c["delta_raw_pp"] >= 1.0) and (c["delta_bal_pp"] >= 1.0)
+        cos_margin_up = c["cos_margin_gain"] > 0.0
+        if "val_fr_tied_top8_lam001" in c:
+            rank_up = (
+                c["val_fr_tied_top8_lam001"] > c["val_fr_tied_top8_lam0"]
+                and c["val_fr_tied_med_rank_lam001"] < c["val_fr_tied_med_rank_lam0"]
+            )
+        else:
+            rank_up = (
+                "val_fr_top8_lam001" in c
+                and c["val_fr_top8_lam001"] > c["val_fr_top8_lam0"]
+                and c["val_fr_med_rank_lam001"] < c["val_fr_med_rank_lam0"]
+            )
+        picker_gains[v] = {
+            "acc_up_1pp": acc_up,
+            "cos_margin_up": cos_margin_up,
+            "rank_up": rank_up,
+            "no_regression_0p5pp": (c["delta_raw_pp"] >= -0.5) and (c["delta_bal_pp"] >= -0.5),
+            "passes": acc_up and cos_margin_up and rank_up,
+        }
 
     any_picker_pass = any(p["passes"] for p in picker_gains.values())
     all_required = all(v in checks for v in ("A", "B", "Bc"))
-    lam001_wins = all_required and collapse_ok and a_ok and any_picker_pass
+    lam001_wins = all_required and collapse_ok and onestep_mse_ok and a_ok and no_picker_reg and any_picker_pass
     return {
         "all_required_present": all_required,
         "collapse_ok": collapse_ok,
+        "onestep_mse_5pct_ok": onestep_mse_ok,
         "a_non_regression_ok": a_ok,
+        "no_picker_regression_0p5pp_ok": no_picker_reg,
         "picker_gains": picker_gains,
         "lam001_beats_lam0_on_val": lam001_wins,
         "val_winner_lambda": 0.01 if lam001_wins else 0.0,
@@ -198,7 +248,7 @@ def main():
         "",
         "## 1. Validation-Only Decision Basis (500 held-out validation trajectories; NEVER uses test)",
         "",
-        "| Variant | λ | Val FR Raw (%) | Val FR Bal (%) | Wall Rec (%) | Img MSE | FR Cos | Diff-Frame Cos | Cos Margin | z Std / Eff Rank | Val FR Top-8 (%) | Val FR Med Rank | Val TF Top-8 / Med |",
+        "| Variant | λ | Val FR Raw (%) | Val FR Bal (%) | Wall Rec (%) | 1-Step MSE (5% check) | FR Img MSE (no veto) | FR Cos | Diff Cos | Cos Margin | z Std / Eff Rank | FR Tied Top-8 / Med | FR Single Top-8 / Med |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for v in VARIANTS_ORDER:
@@ -206,34 +256,39 @@ def main():
             if v not in vd:
                 continue
             fr = vd[v]["freerun"]
+            os_ = vd[v].get("onestep", {})
             g = vd[v]["latent_geometry"]
             rk = rkd.get(v)
-            fr_t8 = _f(rk["freerun_d_best_pre_t0"]["overall_h1_100"]["pct_top8"], 100.0) if rk else "—"
-            fr_med = _f(rk["freerun_d_best_pre_t0"]["overall_h1_100"]["median"], 1.0, ".0f") if rk else "—"
-            tf_str = (
-                f"{rk['teacher_forced_d_best_pre_t0']['overall_h1_100']['pct_top8']*100:.1f}% / "
-                f"{rk['teacher_forced_d_best_pre_t0']['overall_h1_100']['median']:.0f}"
+            single_str = (
+                f"{rk['freerun_d_best_pre_t0']['overall_h1_100']['pct_top8']*100:.1f}% / "
+                f"{rk['freerun_d_best_pre_t0']['overall_h1_100']['median']:.0f}"
                 if rk else "—"
+            )
+            tied_str = (
+                f"{rk['freerun_tied_max_cov_pre_t0']['overall_h1_100']['pct_top8']*100:.1f}% / "
+                f"{rk['freerun_tied_max_cov_pre_t0']['overall_h1_100']['median']:.0f}"
+                if (rk and "freerun_tied_max_cov_pre_t0" in rk) else "—"
             )
             margin = fr["cos_zhat_z_h1_100"] - g["cos_z_different_frames"]
             lines.append(
                 f"| {v} | {lm_lbl} | {_f(fr['tile_all_h1_100'], 100)} | {_f(_bal(fr), 100)} | "
-                f"{_f(fr.get('wall_rec_all_h1_100'), 100)} | {_f(fr['imgmse_h1_100'], 1, '.4f')} | "
-                f"{_f(fr['cos_zhat_z_h1_100'], 1, '.3f')} | {_f(g['cos_z_different_frames'], 1, '.3f')} | "
-                f"{_f(margin, 1, '+.3f')} | {g['z_std_per_dim']:.2f} / {g['z_effective_rank']:.1f} | "
-                f"{fr_t8} | {fr_med} | {tf_str} |"
+                f"{_f(fr.get('wall_rec_all_h1_100'), 100)} | {_f(os_.get('imgmse_zhat'), 1, '.5f')} | "
+                f"{_f(fr['imgmse_h1_100'], 1, '.4f')} | {_f(fr['cos_zhat_z_h1_100'], 1, '.3f')} | "
+                f"{_f(g['cos_z_different_frames'], 1, '.3f')} | {_f(margin, 1, '+.3f')} | "
+                f"{g['z_std_per_dim']:.2f} / {g['z_effective_rank']:.1f} | {tied_str} | {single_str} |"
             )
 
     lines += [
         "",
         f"**Validation-only comparison outcome:** `val_winner_lambda = {dec['val_winner_lambda']}` "
         f"(all_required={dec['all_required_present']}, collapse_ok={dec['collapse_ok']}, "
-        f"A_non_regression={dec['a_non_regression_ok']}, picker_gains={dec['picker_gains']}).",
+        f"onestep_mse_5pct_ok={dec['onestep_mse_5pct_ok']}, A_non_regression={dec['a_non_regression_ok']}, "
+        f"no_picker_regression_0p5pp={dec['no_picker_regression_0p5pp_ok']}, picker_gains={dec['picker_gains']}).",
         f"**Next step:** {dec['next_action']}",
         "",
         "## 2. Side-by-Side Test Results (1,000 official test trajectories — REPORTING ONLY, not used for selection)",
         "",
-        "| Variant | λ | Test FR Raw (%) | Seen / Unseen (%) | Test FR Bal (%) | Wall Rec (%) | Img MSE | Obj (%) | FR Cos | Joint Cov (%) | Test FR Top-8 (%) | Test FR Med Rank | Test TF Top-8 / Med |",
+        "| Variant | λ | Test FR Raw (%) | Seen / Unseen (%) | Test FR Bal (%) | Wall Rec (%) | FR Img MSE | Obj (%) | FR Cos | Joint Cov (%) | FR Tied Top-8 / Med | FR Single Top-8 / Med | TF Tied Top-8 / Med |",
         "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for v in VARIANTS_ORDER:
@@ -244,19 +299,27 @@ def main():
             fs = td[v]["freerun"]["seen"]["tile_all_h1_100"]
             fu = td[v]["freerun"]["unseen"]["tile_all_h1_100"]
             rk = rkd.get(v)
-            fr_t8 = _f(rk["freerun_d_best_pre_t0"]["overall_h1_100"]["pct_top8"], 100.0) if rk else "—"
-            fr_med = _f(rk["freerun_d_best_pre_t0"]["overall_h1_100"]["median"], 1.0, ".0f") if rk else "—"
-            tf_str = (
-                f"{rk['teacher_forced_d_best_pre_t0']['overall_h1_100']['pct_top8']*100:.1f}% / "
-                f"{rk['teacher_forced_d_best_pre_t0']['overall_h1_100']['median']:.0f}"
+            single_str = (
+                f"{rk['freerun_d_best_pre_t0']['overall_h1_100']['pct_top8']*100:.1f}% / "
+                f"{rk['freerun_d_best_pre_t0']['overall_h1_100']['median']:.0f}"
                 if rk else "—"
+            )
+            tied_str = (
+                f"{rk['freerun_tied_max_cov_pre_t0']['overall_h1_100']['pct_top8']*100:.1f}% / "
+                f"{rk['freerun_tied_max_cov_pre_t0']['overall_h1_100']['median']:.0f}"
+                if (rk and "freerun_tied_max_cov_pre_t0" in rk) else "—"
+            )
+            tf_tied_str = (
+                f"{rk['teacher_forced_tied_max_cov_pre_t0']['overall_h1_100']['pct_top8']*100:.1f}% / "
+                f"{rk['teacher_forced_tied_max_cov_pre_t0']['overall_h1_100']['median']:.0f}"
+                if (rk and "teacher_forced_tied_max_cov_pre_t0" in rk) else "—"
             )
             lines.append(
                 f"| {v} | {lm_lbl} | {_f(fr['tile_all_h1_100'], 100)} | {fs*100:.1f} / {fu*100:.1f} | "
                 f"{_f(_bal(fr), 100)} | {_f(fr.get('wall_rec_all_h1_100'), 100)} | "
                 f"{_f(fr['imgmse_h1_100'], 1, '.4f')} | {_f(fr.get('obj_h1_100'), 100)} | "
                 f"{_f(fr['cos_zhat_z_h1_100'], 1, '.3f')} | {_f(fr.get('retr_joint_cov_h1_100'), 100)} | "
-                f"{fr_t8} | {fr_med} | {tf_str} |"
+                f"{tied_str} | {single_str} | {tf_tied_str} |"
             )
 
     os.makedirs(os.path.dirname(args.out_md), exist_ok=True)

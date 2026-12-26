@@ -77,7 +77,7 @@ def main():
     t0 = time.time()
     res = {"run": name, "variant": variant, "judge": {"path": jpath, "steps": jk["steps"]}, "episodes": {}}
     eimg, emeta, enames = load_pool("eval", dev)
-    with torch.autocast("cuda", dtype=torch.bfloat16):
+    with torch.autocast("cuda", dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
         res["judge"]["real_frames_test_pool"] = evaluate_pool(judge, eimg, emeta, dev)
     modes = [("freerun", lambda idx: freerun_eval(m, judge, data, lab, idx, dev)),
              ("onestep", lambda idx: onestep_eval(m, judge, data, lab, idx, dev))]

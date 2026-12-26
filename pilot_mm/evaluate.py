@@ -98,7 +98,7 @@ def _freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_
         img = torch.stack([it["image"] for it in items]).to(dev)
         A = torch.stack([it["act"] for it in items]).to(dev)
         P = torch.stack([it["pose"] for it in items]).to(dev)
-        with torch.autocast("cuda", dtype=torch.bfloat16):   # encoder in groups of 8 trajectories (memory)
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=(dev.type == "cuda")):   # encoder in groups of 8 trajectories (memory)
             Hreal = torch.cat([model.encoder(img[e:e + 8]).float() for e in range(0, img.shape[0], 8)])
         B, T = A.shape
         rows = torch.arange(B, device=dev).repeat_interleave(nt)            # row = (trajectory, t0)
@@ -128,7 +128,7 @@ def _freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_
                 OI[r, s0:s0 + horizon] = o
         H = Hreal[rows].clone()
         Ar, Pr = A[rows], P[rows]
-        with torch.autocast("cuda", dtype=torch.bfloat16):
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
             if incremental:
                 feats_all, cache = pred.full_pass(Hreal, A, P)
                 state = pred.rollout_init(cache, rows, t0 - 1)
@@ -221,7 +221,7 @@ def onestep_eval(model, judge, data, lab, idx, dev, lo=500, bs_traj=4, chunk=128
         wall = torch.from_numpy(np.stack([x[0] for x in tg])).to(dev)
         vis = torch.from_numpy(np.stack([x[1] for x in tg])).to(dev)
         cat = torch.from_numpy(np.stack([categories_and_oracle(x[1], model.W, model.k)[0] for x in tg])).to(dev)
-        with torch.autocast("cuda", dtype=torch.bfloat16):
+        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=(dev.type == "cuda")):
             H = model.encoder(img)
             feats_all = pred.full_pass(H, A, P)[0] if hasattr(pred, "full_pass") else None
             for c0 in range(lo, T - 1, chunk):

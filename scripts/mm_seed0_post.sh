@@ -6,11 +6,23 @@
 #   3. Regenerate mm_test_table.md, mm_probe_table.md, and refresh reports/.
 set -euo pipefail
 cd /home/aarnav/attjep
+mkdir -p logs/runs_mm results/mm_test results/mm_mapprobe
+touch logs/PAUSE_GRID
+trap 'touch /home/aarnav/attjep/logs/PAUSE_GRID' EXIT
 PY=.venv/bin/python
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 JUDGE=$($PY -c "import json; print(json.load(open('runs_mm/judge_selected.json'))['path'])")
 
-mkdir -p logs/runs_mm results/mm_test results/mm_mapprobe
+# 0. Backfill test_eval for mm_A_s0 and mm_B_s0 if missing balanced-accuracy / retrieval metrics
+for v in A B; do
+  jf="results/mm_test/mm_${v}_s0.json"
+  need=$($PY -c "import json, os; p='$jf'; print(int((not os.path.exists(p)) or ('wall_rec_all_h1_100' not in json.load(open(p)).get('freerun', {}).get('all', {}))))")
+  if [ "$need" = "1" ] && [ -f "runs_mm/mm_${v}_s0/ckpt_final.pt" ]; then
+    echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] backfill test_eval mm_${v}_s0" | tee -a logs/mm_seed0_post.log
+    $PY -m pilot_mm.test_eval "runs_mm/mm_${v}_s0" --judge "$JUDGE" --out results/mm_test >> "logs/runs_mm/mm_${v}_s0.backfill.log" 2>&1
+    echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] backfill mm_${v}_s0 ok" | tee -a logs/mm_seed0_post.log
+  fi
+done
 
 # 1. Geom seed 0 (skip if already done)
 if [ ! -f runs_mm/mm_Geom_s0/train_done.json ]; then
@@ -33,7 +45,11 @@ for v in A B D Geom Bc Bh E C G; do
   fi
 done
 
-# 3. Tables & reports
+# 3. E actual rank baseline (once mm_E_s0 exists) + Tables & reports
+if [ -f runs_mm/mm_E_s0/ckpt_final.pt ] && [ ! -f results/mm_picker_diag/mm_E_s0_tf_vs_fr.json ]; then
+  echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] picker_tf_vs_fr mm_E_s0 (actual random baseline)" | tee -a logs/mm_seed0_post.log
+  MPLCONFIGDIR=/tmp/mpl PYTHONPATH=/home/aarnav/attjep $PY scripts/mm_picker_tf_vs_fr.py runs_mm/mm_E_s0 --dev cuda >> logs/runs_mm/mm_E_s0.tf_fr.log 2>&1
+fi
 $PY scripts/mm_test_table.py > /dev/null
 $PY scripts/mm_probe_table.py > /dev/null
 bash scripts/refresh_reports.sh
