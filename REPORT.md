@@ -1122,3 +1122,16 @@ Computed on CPU across all 1,000 official Memory Maze eval trajectories (5,371,3
 - **`pilot_mm/baselines.py` & `pilot_mm/probes.py`:** Implemented the approved constant baselines, per-frame `MMAutoencoder` baseline, blur-free `ZProbe`, and Memory Maze paper `MapProbe` (4×1024 MLP on `[z_t, h_t] + pose`), ready for GPU use once the main queue finishes.
 - **Decisions closed:** §4.5a choices 1–9 are already live in `mm_A_s0`/`mm_B_s0`/`mm_D_s0` and recorded as active. Part-7 extraction remains stopped so all runs stay on the frozen 11,100-trajectory manifest without RAM/disk contention.
 - **Grid JEDI-like audit note (for future Memory Maze JEDI planning only; `pilot/` left untouched):** `pilot/train.py:88-91` leaks ground-truth `Ht_next` into `xt` during the 4-step rollout loss, and unweighted `x0`-prediction MSE amplifies low-noise DDIM error by `1/sqrt(1 - alpha_bar)`. Neither affects decoder or Memory Maze results.
+
+
+### Memory Maze test result: `mm_D_s0` (oracle ceiling, 26 Dec 2026, 13:30 IST; `results/mm_test/mm_D_s0.json`)
+- **Training & eval:** 287.3 min training (50k steps, `val_tf = 0.00102`, `val_ro = 0.00142`), 11.4 min test eval (all 1,000 episodes, with new balanced accuracy and retrieval diagnostics). `mm_Bc_s0` started automatically at 13:30 IST.
+- **Headline numbers (single-seed `s0`, `h 1–100` free-run, all 1,000 test episodes):**
+  - **Raw visible-tile accuracy:** `D 87.9%` (`89.1 → 88.1 → 87.8 → 87.7%` across `h 1–10 / 11–25 / 26–50 / 51–100`), vs `B 80.7%` and `A 78.1%` (static tile prior `83.2%`, real-frame judge ceiling `91.0%`).
+  - **Class-balanced accuracy & wall F1:** `D 84.9%` (`wall recall 78.2%`, `free recall 91.6%`, `wall F1 77.9%`), monotonically decaying across age bins (`89.1 → 84.6 → 83.8 → 81.0%`).
+  - **Other metrics:** image MSE `0.0053` (**3.1× lower** than `A 0.0167`, **2.9× lower** than `B 0.0155`); object-in-view `89.0%` (vs `A 79.6%`, `B 81.1%`); free-run `cos(z-hat, z) = 0.577` (vs `A 0.315`, `B 0.388`).
+  - **Layout generalization:** `88.1%` seen-layout vs `87.9%` unseen-layout (`0.2 pp` gap — zero memorization).
+  - **Retrieval diagnostics:** `share real 100.0%`, `useful rate 99.8%`, `joint coverage 100.0%`, `one-step mem joint cov 100.0%`.
+- **Scientific takeaway:**
+  1. **Memory Maze is NOT saturated and the sharp-frame judge is NOT the ceiling bottleneck:** with good retrieval (`D`), 100-step open-loop accuracy stays at `87.7%` (`h 51–100`), beating the `83.2%` static tile prior by `+4.7 pp` and `A` by `+9.8 pp` (with 3.1× lower pixel MSE).
+  2. **Major gap left even for pose-conditioned `B`:** unlike the 2D grid (where `B` closed `101%` of `A → D`), on Memory Maze `B` (`80.7%`) closes only **26.5%** of `A (78.1%) → D (87.9%)`! Even with pose, hard top-8 retrieval over `~500–980` continuous-pose frames only reached `~67%` joint coverage (12-ep CPU check) vs `D`'s `100%`. This makes the upcoming `Bc` and `Bh` (soft-to-hard) runs—and our attention-distillation hypothesis `H1`—even more important on Memory Maze!
