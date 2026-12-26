@@ -166,8 +166,9 @@ def main(argv=None):
 
     train_names = man["train"][:args.train_traj] if args.train_traj else man["train"]
     with_oracle = args.variant == "D"
-    train = ds.TrajData(train_names, "train", with_oracle=with_oracle)
-    val = ds.TrajData(man["val"], "val", with_oracle=with_oracle)
+    with_geom = args.variant == "Geom"
+    train = ds.TrajData(train_names, "train", with_oracle=with_oracle, with_geom=with_geom)
+    val = ds.TrajData(man["val"], "val", with_oracle=with_oracle, with_geom=with_geom)
     vb = [ds.batch_indices(999, i, len(val), R["batch_traj"]) for i in range(R["val_traj"] // R["batch_traj"])]
     val_batches = [torch.utils.data.default_collate([val[i] for i in idx]) for idx in vb]
 

@@ -11,6 +11,7 @@ from pilot_mm.test_eval import combine
 from pilot_mm.baselines import MMAutoencoder
 from pilot_mm.probes import (ZProbe, MapProbe, zprobe_loss, map_probe_loss, map_probe_scores,
                              train_zprobe, eval_zprobe_freerun, train_and_eval_mapprobe)
+from pilot_mm.geom import geom_indices, geom_freerun
 
 
 class _DummyTrajData:
@@ -123,6 +124,9 @@ def test_zprobe_and_mapprobe_end_to_end_cpu():
     dev = torch.device("cpu")
     data = _DummyTrajData(n=2, T=40, seed=7)
     lab = _dummy_lab(n=2, T=40, seed=7)
+    # Verify SiLU activation in MapProbe
+    mp = MapProbe()
+    assert any(isinstance(m, torch.nn.SiLU) for m in mp.modules())
     # Build tiny in-memory frame pool matching load_pool format
     timg = np.random.default_rng(7).integers(0, 256, size=(16, 64, 64, 3), dtype=np.uint8)
     tmeta = {
@@ -132,11 +136,58 @@ def test_zprobe_and_mapprobe_end_to_end_cpu():
         "obj": torch.ones(16, 3, dtype=torch.bool),
         "vec": torch.randn(16, 3, 2),
     }
-    for var in ("B", "D"):
+    for var in ("B", "D", "Geom"):
         m = MMWorldModel(var, W=8, k=4, lm=0.0).eval()
         zp = train_zprobe(m, timg, tmeta, dev, steps=2, bs=4, seed=0)
         fr = eval_zprobe_freerun(m, zp, data, lab, [0, 1], dev, t0s=(20,), horizon=5, bs_traj=2)
         assert "tile_all_h1_100" in fr and "wall_rec_all_h1_100" in fr and "tile_all_realz_h1_100" in fr
-        _, mp_sc = train_and_eval_mapprobe(m, data, lab, data, lab, dev,
-                                           steps=2, bs_traj=2, targets_per_traj=4, eval_lo=20, seed=0)
-        assert 0.0 <= mp_sc["walls_acc"] <= 1.0 and mp_sc["objects_mse"] >= 0.0
+        _, scores, info = train_and_eval_mapprobe(
+            m, data, lab, data, lab, data, lab, dev,
+            max_steps=4, bs=4, per_traj=6, eval_every=2, eval_lo=20,
+            eval_groups={"seen": [0], "unseen": [1]}, seed=0,
+        )
+        assert info["steps_used"] == 4
+        for g in ("all", "seen", "unseen"):
+            assert 0.0 <= scores[g]["walls_acc"] <= 1.0 and scores[g]["objects_mse"] >= 0.0
+
+
+def test_geom_picker_causal_and_no_maze_layout():
+    rng = np.random.default_rng(11)
+    T = 50
+    pos = rng.uniform(1.0, 8.0, size=(T, 2)).astype(np.float32)
+    ang = rng.uniform(0, 2 * np.pi, size=(T,))
+    direction = np.stack([np.cos(ang), np.sin(ang)], axis=-1).astype(np.float32)
+
+    idx1 = geom_indices(pos, direction, W=8, k=4)
+    # Strictly causal: changing pose at step s = 35 must NOT alter row 35 (which predicts frame 35 from P[34])
+    pos2 = pos.copy()
+    dir2 = direction.copy()
+    pos2[35:] = rng.uniform(1.0, 8.0, size=(T - 35, 2)).astype(np.float32)
+    dir2[35:] = -dir2[35:]
+    idx2 = geom_indices(pos2, dir2, W=8, k=4)
+    assert np.array_equal(idx1[:36], idx2[:36]), "Geom leaked future pose P[t+1]!"
+    # Candidate bound j <= s - 1 - W
+    for s in range(T):
+        valid = idx1[s][idx1[s] >= 0]
+        if len(valid):
+            assert (valid <= s - 1 - 8).all()
+
+    # Real-only vs normal free-run: real-only picks strictly < t0; normal can pick >= t0 after horizon > W
+    fr_norm = geom_freerun(pos, direction, t0=20, horizon=25, W=8, k=4, real_only=False)
+    fr_real = geom_freerun(pos, direction, t0=20, horizon=25, W=8, k=4, real_only=True)
+    assert (fr_real[fr_real >= 0] < 20).all()
+    assert (fr_norm[fr_norm >= 0] >= 20).any()
+
+    # End-to-end freerun_eval for Geom (normal + real_only)
+    dev = torch.device("cpu")
+    data = _DummyTrajData(n=2, T=50, seed=12)
+    for it in data.items:
+        it["pose"] = torch.from_numpy(np.concatenate([pos, direction], axis=-1))
+    lab = _dummy_lab(n=2, T=50, seed=12)
+    judge = Judge().eval()
+    m = MMWorldModel("Geom", W=8, k=4, lm=0.0).eval()
+    r_real = freerun_eval(m, judge, data, lab, [0, 1], dev, t0s=(20,), horizon=20, bs_traj=2, real_only=True)
+    r_norm = freerun_eval(m, judge, data, lab, [0, 1], dev, t0s=(20,), horizon=20, bs_traj=2, real_only=False)
+    assert r_real["retr_frac_real_h1_100"] == 1.0
+    assert r_norm["retr_frac_real_h1_100"] < 1.0
+

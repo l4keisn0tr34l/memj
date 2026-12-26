@@ -79,6 +79,10 @@ def oracle_path(split, root=ROOT):
     return os.path.join(root, f"oracle_{'eval' if split == 'eval' else 'train'}.npz")
 
 
+def geom_path(split, root=ROOT):
+    return os.path.join(root, f"geom_{'eval' if split == 'eval' else 'train'}.npz")
+
+
 def load_labels(names, split, root=ROOT, keys=("act", "agent_pos", "agent_dir", "vis")):
     """Labels for `names` (in that order) from the per-part label files. split: 'train'/'val' (train parts) or 'eval'."""
     want = {n: i for i, n in enumerate(names)}
@@ -109,17 +113,31 @@ def load_oracle(names, split, root=ROOT):
     return d["oracle_idx"][[pos[n] for n in names]]
 
 
+def load_geom(names, split, root=ROOT):
+    d = np.load(geom_path(split, root))
+    pos = {n: i for i, n in enumerate(d["names"])}
+    miss = [n for n in names if n not in pos]
+    assert not miss, f"{len(miss)} trajectories without geometric picker sets (run pilot_mm.geom)"
+    return d["geom_idx"][[pos[n] for n in names]]
+
+
 class TrajData(torch.utils.data.Dataset):
     """One item = one whole trajectory (image decoded here, labels from memory)."""
 
-    def __init__(self, names, split, root=ROOT, with_oracle=True):
+    def __init__(self, names, split, root=ROOT, with_oracle=True, with_geom=False):
+        assert not (with_oracle and with_geom), "choose oracle or geom, not both"
         self.names, self.root = list(names), root
         self.dir = os.path.join(root, "eval" if split == "eval" else "train")
         lab = load_labels(self.names, split, root)
         self.act = lab["act"].astype(np.int64)
         self.pose = np.concatenate([lab["agent_pos"], lab["agent_dir"]], -1).astype(np.float32)
         self.vis = lab["vis"]
-        self.oracle = load_oracle(self.names, split, root).astype(np.int64) if with_oracle else None
+        if with_oracle:
+            self.oracle = load_oracle(self.names, split, root).astype(np.int64)
+        elif with_geom:
+            self.oracle = load_geom(self.names, split, root).astype(np.int64)
+        else:
+            self.oracle = None
 
     def __len__(self):
         return len(self.names)

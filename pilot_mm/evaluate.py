@@ -18,6 +18,7 @@ import torch
 import torch.nn.functional as F
 
 from .data import unpack_vis
+from .geom import geom_freerun
 from .judge import frame_targets
 from .oracle import CAT_INWIN, CAT_MEM, CAT_NOVEL, categories_and_oracle, oracle_freerun, seen_age_freerun
 
@@ -65,6 +66,8 @@ def freerun_eval(model, judge, data, lab, idx, dev, t0s=T0S, horizon=HORIZON, bs
     (B, Bc, Bh, E). Runs one t0 at a time, because the grid predictor's restriction is a single step index."""
     if real_only:
         assert model.variant in REAL_ONLY_VARIANTS, model.variant
+        if model.variant == "Geom":
+            return _finish(_freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_seed, {}, real_only=True))
         tot = {}
         try:
             for s0 in t0s:
@@ -75,14 +78,14 @@ def freerun_eval(model, judge, data, lab, idx, dev, t0s=T0S, horizon=HORIZON, bs
             model.predictor.real_upto = None
         return _finish(tot)
     assert getattr(model.predictor, "real_upto", None) is None
-    return _finish(_freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_seed, {}))
+    return _finish(_freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_seed, {}, real_only=False))
 
 
-REAL_ONLY_VARIANTS = ("B", "Bc", "Bh", "E")
+REAL_ONLY_VARIANTS = ("B", "Bc", "Bh", "E", "Geom")
 
 
 @torch.no_grad()
-def _freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_seed, tot):
+def _freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_seed, tot, real_only=False):
     model.eval()
     pred = model.predictor
     W = model.W
@@ -114,6 +117,14 @@ def _freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_
             OI = torch.full((R, T, model.k), -1, dtype=torch.long, device=dev)
             for r, (b, s0) in enumerate((b, s0) for b in range(B) for s0 in t0s):
                 o = torch.from_numpy(oracle_freerun(visn[b], s0, horizon, W, model.k).astype(np.int64)).to(dev)
+                OI[r, s0:s0 + horizon] = o
+        elif model.variant == "Geom":
+            OI = torch.full((R, T, model.k), -1, dtype=torch.long, device=dev)
+            for r, (b, s0) in enumerate((b, s0) for b in range(B) for s0 in t0s):
+                pb = items[b]["pose"].numpy()
+                o = torch.from_numpy(
+                    geom_freerun(pb[:, :2], pb[:, 2:], s0, horizon, W, model.k, real_only=real_only).astype(np.int64)
+                ).to(dev)
                 OI[r, s0:s0 + horizon] = o
         H = Hreal[rows].clone()
         Ar, Pr = A[rows], P[rows]

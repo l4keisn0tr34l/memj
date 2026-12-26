@@ -9,9 +9,9 @@ import os
 
 import numpy as np
 
-ORDER = ["A", "B", "D", "Bc", "Bh", "E", "C", "G"]
-NAMES = {"A": "A window", "B": "B learned (pose)", "D": "D oracle", "Bc": "B without pose", "Bh": "Bh soft-to-hard",
-         "E": "E random", "C": "C full history", "G": "G GRU"}
+ORDER = ["A", "B", "D", "Geom", "Bc", "Bh", "E", "C", "G"]
+NAMES = {"A": "A window", "B": "B learned (pose)", "D": "D oracle", "Geom": "Geom frustum (pose+FOV)",
+         "Bc": "B without pose", "Bh": "Bh soft-to-hard", "E": "E random", "C": "C full history", "G": "G GRU"}
 R = {}
 for f in sorted(glob.glob("results/mm_test/mm_*_s[0-9].json")):
     d = json.load(open(f))

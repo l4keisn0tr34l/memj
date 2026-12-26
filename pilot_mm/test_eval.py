@@ -25,7 +25,7 @@ from .evaluate import REAL_ONLY_VARIANTS, freerun_eval, onestep_eval
 from .judge import Judge, evaluate_pool, load_pool
 from .models import MMWorldModel
 
-REAL_ONLY_RUNS = ("E", "Bc", "Bh")      # user, 25 Dec
+REAL_ONLY_RUNS = ("E", "Bc", "Bh", "Geom")      # user, 25-26 Dec
 
 
 def combine(parts):
@@ -72,7 +72,7 @@ def main():
     groups = json.load(open("data_mm/9x9/eval_layout_groups.json"))
     names = man["eval"]
     pos = {n: i for i, n in enumerate(names)}
-    data = ds.TrajData(names, "eval", with_oracle=(variant == "D"))
+    data = ds.TrajData(names, "eval", with_oracle=(variant == "D"), with_geom=(variant == "Geom"))
     lab = ds.load_labels(names, "eval", keys=("vis", "layout", "targets_pos", "targets_vec"))
     t0 = time.time()
     res = {"run": name, "variant": variant, "judge": {"path": jpath, "steps": jk["steps"]}, "episodes": {}}

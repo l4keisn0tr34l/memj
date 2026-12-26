@@ -10,6 +10,7 @@ cp results/summary.md results/convergence.md reports/
 [ -f results/lm_sweep_table.md ] && cp results/lm_sweep_table.md reports/ || true
 [ -f results/mm_timing_table.md ] && cp results/mm_timing_table.md reports/ || true
 [ -f results/mm_test_table.md ] && cp results/mm_test_table.md reports/ || true
+[ -f results/mm_probe_table.md ] && cp results/mm_probe_table.md reports/ || true
 [ -f results/mm_lm_sweep_table.md ] && cp results/mm_lm_sweep_table.md reports/ || true
 cp results/scorer_probe_s*.json results/util_scale.json reports/ 2>/dev/null || true
 cp -r figures/. reports/figures/

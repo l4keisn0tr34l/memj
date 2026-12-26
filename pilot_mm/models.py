@@ -31,7 +31,7 @@ DZ = 256
 DM = gm.DM            # 192, as on the grid
 N_ACTIONS = 6
 MAZE = 9.0            # 9x9 layout; agent_pos in [0, 9] tile units
-VARIANTS = ("A", "B", "C", "D", "E", "G", "Bc", "Bh")
+VARIANTS = ("A", "B", "C", "D", "E", "G", "Bc", "Bh", "Geom")
 
 
 class MMEncoder(nn.Module):
@@ -111,7 +111,7 @@ class MMTokenEmbed(nn.Module):
 
 def build_predictor(variant, W=16, k=8):
     assert variant in VARIANTS, variant
-    pred = gm.build_predictor(variant, W, k)
+    pred = gm.build_predictor("D" if variant == "Geom" else variant, W, k)
     pred.emb = MMTokenEmbed()
     if hasattr(pred, "mem_z"):
         pred.mem_z = nn.Linear(DZ, DM)

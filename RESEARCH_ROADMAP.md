@@ -2,6 +2,8 @@
 
 *Owner: Antigravity (research takeover from 26 Dec 2026). Living document updated as evidence arrives.*
 
+> **Hard Rule (user, 26 Dec 2026):** No picker variant may use simulator labels (map, visibility, oracle picks) as a training signal for the main method. Answer-key (supervised) pickers (e.g. `Bs`) are allowed **only** as labelled diagnostics / upper bounds and must be reported as such. Simulator labels are used only for evaluation and for the oracle baseline (`D`).
+
 ---
 
 ## 1. Strategic Objective & Venue Path
