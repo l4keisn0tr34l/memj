@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/home/aarnav/attjep/pilot_mm/bh_chunks.py", line 16, in <module>
+    from .train import RECIPE
+  File "/home/aarnav/attjep/pilot_mm/train.py", line 23, in <module>
+    from .models import MMWorldModel, image_mse, param_report  # sets PILOT_N_AGE=25 before pilot.models
+    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/aarnav/attjep/pilot_mm/models.py", line 17, in <module>
+    assert sys.modules["pilot.models"].N_AGE == 25, "pilot.models was imported before PILOT_N_AGE=25 was set"
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: pilot.models was imported before PILOT_N_AGE=25 was set

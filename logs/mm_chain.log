@@ -1,1 +1,14 @@
 [17:49:17 IST] waiting for the running grid jobs to finish
+[19:06:19 IST] timing test starts
+556 MiB, 8192 MiB
+[19:12:30 IST] MM_TIMING_DONE
+[19:16:19 IST] MM_JUDGE_DONE
+[19:16:19 IST] sweep: 1 run(s) at once; main runs: 1 at once
+[19:32:19 IST] chain part 2 started (takes over from mm_chain.sh; sweep runs keep running)
+[19:44:49 IST] plateau judge done: judge trained 47000 steps; plateau reached: True
+[20:22:51 IST] MM_JUDGE_SELECTED JUDGE_KEPT plateau flag=False
+[22:56:52 IST] sweep runs at 10k: 4/4
+[23:24:46 IST] MM_SWEEP_DONE
+[23:24:50 IST] BH_CHUNKS_FAILED (Bh will use 4 chunks above k = 8)
+[23:25:07 IST] Bh smoke run (3 steps, soft phase) ok; chunk table: 
+[23:25:08 IST] MM_MAIN_LAUNCHED lambda=0 parallel=1 judge=runs_mm/judge_plateau/judge.pt
