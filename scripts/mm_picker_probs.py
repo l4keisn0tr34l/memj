@@ -437,21 +437,25 @@ def main():
     rbins = np.unique(np.round(np.logspace(0, 3, 46)).astype(int))
     rbins = np.concatenate([[0.5], rbins + 0.5])
 
-    # Panel A: Overall rank histogram
+    # Panel A: Overall rank histogram (single d_best + tie-aware best-of-max-cov)
     ax = axes[0, 0]
     rs = summary["d_best_rank"]["overall_h1_100"]
+    rt = summary["d_best_tied_max_cov_rank"]["overall_h1_100"]
     ax.hist(all_ranks, bins=rbins, weights=np.ones_like(all_ranks) / len(all_ranks),
-            color="#386cb0", alpha=0.72, edgecolor="#1f4e79", linewidth=0.5)
-    for k_, col, ls in ((8, "#1b9e77", "--"), (20, "#d95f02", "--"), (50, "#e7298a", "--")):
-        ax.axvline(k_, color=col, linestyle=ls, linewidth=1.4, label=f"Top {k_} ({rs[f'pct_top{k_}'] * 100:.1f}%)")
-    ax.axvline(rs["median"], color="black", linestyle="-", linewidth=1.6, label=f"Median rank = {rs['median']:.0f}")
+            color="#386cb0", alpha=0.55, edgecolor="#1f4e79", linewidth=0.5,
+            label=f"Single d_best (med={rs['median']:.0f}, top8={rs['pct_top8']*100:.1f}%)")
+    ax.hist(all_tied_ranks, bins=rbins, weights=np.ones_like(all_tied_ranks) / len(all_tied_ranks),
+            color="#1b9e77", alpha=0.45, edgecolor="#006d2c", linewidth=0.5,
+            label=f"Tie-aware max-cov (med={rt['median']:.0f}, top8={rt['pct_top8']*100:.1f}%)")
+    for k_, col, ls in ((8, "black", "--"), (20, "#d95f02", ":"), (50, "#e7298a", ":")):
+        ax.axvline(k_, color=col, linestyle=ls, linewidth=1.3, label=f"Top {k_}")
     ax.set_xscale("log")
     ax.set_xlim(0.8, 1050)
-    ax.set_xlabel("Rank of D's best single memory (1 = top pick)", fontsize=9.5)
+    ax.set_xlabel("Rank (1 = top pick)", fontsize=9.5)
     ax.set_ylabel("Fraction of rollout steps", fontsize=9)
     ax.set_title(f"Overall Rank Distribution (h = 1..100, {rs['n']} steps)", fontsize=10.5, fontweight="bold")
     ax.grid(True, which="major", alpha=0.25)
-    ax.legend(loc="upper left", fontsize=8.5, framealpha=0.92)
+    ax.legend(loc="upper left", fontsize=7.8, framealpha=0.92)
 
     # Panel B: Rank CDF by candidate-count group
     ax = axes[0, 1]
@@ -490,18 +494,25 @@ def main():
     ax.grid(True, which="major", alpha=0.25)
     ax.legend(loc="upper left", fontsize=8.5, framealpha=0.92)
 
-    # Panel D: % in top 8 / top 20 / top 50 vs horizon h = 1..100
+    # Panel D: % in top 8 / top 20 / top 50 vs horizon + tie-aware Top-8 & exact random chance
     ax = axes[1, 1]
+    rc_b = summary["d_best_tied_max_cov_rank"]["random_chance_baseline"]
+    t8_curve = np.mean([summary["per_step_curves"][str(t0)]["tied_best_in_top8"] for t0 in T0S], axis=0) * 100
+    ch8_t = np.mean([summary["per_step_curves"][str(t0)]["chance_tied_top8"] for t0 in T0S], axis=0) * 100
+    ch8_s = np.mean([summary["per_step_curves"][str(t0)]["chance_single_top8"] for t0 in T0S], axis=0) * 100
+    ax.plot(hs, t8_curve, lw=2.2, color="#006d2c", label=f"Tie-aware Top 8 ({rt['pct_top8']*100:.1f}%)")
     for k_, col in ((8, "#1b9e77"), (20, "#d95f02"), (50, "#e7298a")):
         curve = np.mean([summary["per_step_curves"][str(t0)][f"d_best_in_top{k_}"] for t0 in T0S], axis=0) * 100
-        ax.plot(hs, curve, lw=2.0, color=col, label=f"Top {k_} (mean {rs[f'pct_top{k_}'] * 100:.1f}%)")
+        ax.plot(hs, curve, lw=1.8, color=col, ls="-" if k_ == 8 else "--", label=f"Single Top {k_} ({rs[f'pct_top{k_}'] * 100:.1f}%)")
+    ax.plot(hs, ch8_t, lw=1.5, color="#555555", ls=":", label=f"Chance Tie-aware Top 8 ({rc_b['tied_top8']*100:.1f}%)")
+    ax.plot(hs, ch8_s, lw=1.2, color="#999999", ls=":", label=f"Chance Single Top 8 ({rc_b['single_top8']*100:.1f}%)")
     ax.set_xlim(1, 100)
     ax.set_ylim(0, 102)
     ax.set_xlabel("Free-run horizon h", fontsize=9.5)
-    ax.set_ylabel("% of steps with D's best in top-k", fontsize=9)
-    ax.set_title("Top-8 / Top-20 / Top-50 Recall of D's Best vs Horizon", fontsize=10.5, fontweight="bold")
+    ax.set_ylabel("% of steps in top-k", fontsize=9)
+    ax.set_title("Top-k Recall vs. Horizon (Single & Tie-Aware + Chance)", fontsize=10.5, fontweight="bold")
     ax.grid(True, alpha=0.25)
-    ax.legend(loc="upper right", fontsize=8.5, framealpha=0.92)
+    ax.legend(loc="upper right", ncol=2, fontsize=7.4, framealpha=0.92)
 
     fig.suptitle(f"{stem} ({variant}, λ={m.lm:g}, {args.split}) — Rank of D's Best Single Memory in Picker Softmax ({len(names)*nt} rollouts)",
                  fontsize=13, fontweight="bold")
