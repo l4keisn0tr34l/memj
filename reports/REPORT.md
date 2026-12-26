@@ -1153,3 +1153,10 @@ Computed on CPU across all 1,000 official Memory Maze eval trajectories (5,371,3
   - `B s0`: `H_norm = 0.842`, `top1·N = 15.4`, `mass_useful = 52.4%` vs `37.5%` base (`1.40×`), `D`-best median rank **`80`** (`41` at `h=1` → `134` at `h=100`), `% in top 8 / 20 / 50 = 12.0% / 22.8% / 39.1%` (`24.5%` top-8 at `h=1` → `5.9%` at `h=100`).
   - `Bc s0`: `H_norm = 0.918`, `top1·N = 7.6`, `mass_useful = 45.4%` (`1.21×`; `1.38×` at `h=1` → `1.11×` at `h=100`), `D`-best median rank **`164`** (`56` at `h=1` → `220` at `h=100`), `% in top 8 / 20 / 50 = 5.5% / 11.0% / 21.9%` (`22.5%` top-8 at `h=1` → `3.9%` at `h=100`).
 - **`mm_Bh_s0` chunk table measured cleanly (`results/mm_bh_chunks.json`):** `max_k = {1: 128, 2: 512, 4: ∞}` under `6,600 MiB` budget; estimated 50k train time **`9.34 h`** (finishing ~04:35–05:00 IST, 27 Dec).
+
+
+### Decisive Teacher-Forced vs. Free-Run `D`-Best Rank Check (`B s0`, `Bc s0`; 26 Dec 2026, 19:24 IST)
+Run on the exact same 102 rollouts (`scripts/mm_picker_tf_vs_fr.py`, CPU; `results/mm_picker_diag/mm_{B,Bc}_s0_tf_vs_fr.json`):
+- **`B s0` (pose):** Teacher-forced stays **flat** (`h 1–100` median **`34`**, Top-8 **`25.1%`** [`24.5 → 26.5%`], Top-20 `39.8%`, Top-50 `57.9%`); free-run collapses to median **`80`** (`134` at `h=100`), Top-8 **`12.0%`** (`5.9%` at `h=100`). On misses (`rank > 8`), Top-1 is **`94.4%` real** (`93.5%` over `h 17–100`, `90.2%` over `h 51–100`).
+- **`Bc s0` (no-pose):** Teacher-forced stays **flat** (`h 1–100` median **`59`**, Top-8 **`16.8%`** [`22.5 → 19.6%`], Top-20 `29.2%`, Top-50 `46.7%`); free-run collapses to median **`164`** (`220` at `h=100`), Top-8 **`5.5%`** (`3.9%` at `h=100`). On misses, Top-1 is **`99.4%` real** (`99.2%` over `h 17–100`).
+- **Conclusion:** Free-running retrieval collapse is decisively caused by **query drift (`z-hat`)** (already doubling median rank during `h = 1..16` before any imagined keys exist in the candidate pool)—NOT imagined-key pollution, NOT candidate-pool growth, and NOT memory age.

@@ -1,0 +1,312 @@
+"""Decisive diagnostic: Free-run vs. Teacher-forced rank of D's best memory + real-vs-imagined top-1 on misses.
+
+Runs on the exact same 102 test rollouts (34 eval trajectories x t0 in {216, 516, 900}) as scripts/mm_picker_probs.py:
+  - Free-run (FR): model consumes its own predicted z-hat from t0 onward.
+  - Teacher-forced (TF): real encoded frames Hreal at every step (zero query/history drift).
+
+Tracks:
+  1. Rank of D's best single memory (< t0, identical target memory in FR and TF) in the picker's softmax ranking:
+     median rank, % in top 8 / top 20 / top 50, overall and per step h = 1..100.
+  2. Also tracks TF rank of the best single memory across ALL valid candidates 0..N-1 (d_best_any) to control for
+     newer real frames in [t0, s-1-W] appearing after h > W = 16.
+  3. On FR steps where D's best memory is missed (rank > 8), records whether the picker's top-1 memory is
+     REAL (< t0) or IMAGINED (>= t0), per step h = 1..100 (and restricted to h >= 17 where imagined candidates exist).
+
+Usage:
+  CUDA_VISIBLE_DEVICES="" MPLCONFIGDIR=/tmp/mpl PYTHONPATH=. .venv/bin/python scripts/mm_picker_tf_vs_fr.py runs_mm/mm_B_s0
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import time
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+import torch
+
+from pilot_mm.models import MMWorldModel          # sets PILOT_N_AGE=25 before pilot.models
+from pilot_mm import dataset as ds
+from pilot_mm.data import unpack_vis
+from pilot_mm.oracle import seen_age_freerun
+from scripts.mm_picker_probs import HORIZON, HORIZONS_HIST, T0S, load_run, scorer_logits_all
+
+
+def rank_summary(ranks):
+    a = np.asarray(ranks, dtype=np.float64)
+    return {
+        "n": int(len(a)),
+        "median": float(np.median(a)),
+        "mean": float(np.mean(a)),
+        "p25": float(np.percentile(a, 25)),
+        "p75": float(np.percentile(a, 75)),
+        "pct_top8": float((a <= 8).mean()),
+        "pct_top20": float((a <= 20).mean()),
+        "pct_top50": float((a <= 50).mean()),
+    }
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("run")
+    ap.add_argument("--n_traj", type=int, default=34)
+    ap.add_argument("--out_json", default=None)
+    ap.add_argument("--fig_dir", default="figures/mm_picker_diag")
+    ap.add_argument("--dev", default="cpu")
+    args = ap.parse_args()
+
+    t_start = time.time()
+    dev = torch.device(args.dev)
+    if dev.type == "cpu":
+        torch.set_num_threads(4)
+
+    m, variant, name = load_run(args.run, dev)
+    man = ds.load_manifest()
+    names = man["eval"][:args.n_traj]
+    data = ds.TrajData(names, "eval", with_oracle=False)
+    lab = ds.load_labels(names, "eval", keys=("vis",))
+
+    W = m.W
+    nt = len(T0S)
+    gen = torch.Generator(device=dev).manual_seed(0)
+
+    # Per-horizon rank lists (h_idx = 0..99)
+    fr_ranks_h = [[] for _ in range(HORIZON)]
+    tf_ranks_h = [[] for _ in range(HORIZON)]
+    tf_any_ranks_h = [[] for _ in range(HORIZON)]
+    fr_any_ranks_h = [[] for _ in range(HORIZON)]
+
+    # Misses (d_rank > 8) top-1 real vs imagined counters per horizon h_idx = 0..99
+    miss_tot_h = np.zeros(HORIZON, dtype=np.int64)
+    miss_top1_real_h = np.zeros(HORIZON, dtype=np.int64)
+    miss_top1_imag_h = np.zeros(HORIZON, dtype=np.int64)
+    # Also all steps top-1 real vs imagined
+    all_tot_h = np.zeros(HORIZON, dtype=np.int64)
+    all_top1_real_h = np.zeros(HORIZON, dtype=np.int64)
+    # Also miss with d_rank > 1
+    miss1_tot_h = np.zeros(HORIZON, dtype=np.int64)
+    miss1_top1_imag_h = np.zeros(HORIZON, dtype=np.int64)
+
+    with torch.no_grad():
+        for a in range(0, len(names), 4):
+            ids = list(range(a, min(a + 4, len(names))))
+            items = [data[i] for i in ids]
+            img = torch.stack([it["image"] for it in items]).to(dev)
+            A = torch.stack([it["act"] for it in items]).to(dev)
+            P = torch.stack([it["pose"] for it in items]).to(dev)
+            Hreal = m.encoder(img).float()
+            B_sz, T = A.shape
+            rows = torch.arange(B_sz, device=dev).repeat_interleave(nt)
+            t0 = torch.tensor(list(T0S) * B_sz, device=dev)
+            R = rows.shape[0]
+            rr = torch.arange(R, device=dev)
+
+            vis_np = [unpack_vis(lab["vis"][i]).reshape(T, 81) for i in ids]
+            age_np = np.stack([seen_age_freerun(vis_np[b], s0, HORIZON) for b in range(B_sz) for s0 in T0S])
+
+            H_fr = Hreal[rows].clone()
+            H_tf = Hreal[rows]
+            Ar, Pr = A[rows], P[rows]
+            for i in range(HORIZON):
+                s = t0 + i
+                t_idx = (s - 1)[:, None]
+                sc_fr_all = scorer_logits_all(m.predictor, H_fr, Ar, Pr, t_idx).cpu().numpy()
+                sc_tf_all = scorer_logits_all(m.predictor, H_tf, Ar, Pr, t_idx).cpu().numpy()
+
+                h_feat, _ = m.predictor.features(H_fr, Ar, Pr, t_idx, None, gen)
+                H_fr[rr, s] = m.head(h_feat[:, 0]).float()
+
+                for r_idx in range(R):
+                    b_i = int(rows[r_idx])
+                    t0_val = int(t0[r_idx])
+                    s_val = int(s[r_idx])
+                    jmax = s_val - 1 - W
+                    if jmax < 0:
+                        continue
+                    N = jmax + 1
+                    vis_ep = vis_np[b_i]
+                    seen_m = vis_ep[s_val] & (age_np[r_idx, i] > 0)
+                    if not seen_m.any():
+                        continue
+
+                    cov = (vis_ep[:N] & seen_m[None, :]).sum(axis=1)
+                    n_real = min(N, t0_val)
+                    rc = cov[:n_real]
+                    d_best = n_real - 1 - int(np.argmax(rc[::-1]))
+                    d_best_any = N - 1 - int(np.argmax(cov[::-1]))
+
+                    sc_fr = sc_fr_all[r_idx, :N]
+                    sc_tf = sc_tf_all[r_idx, :N]
+                    r_fr = 1 + int((sc_fr > sc_fr[d_best]).sum())
+                    r_tf = 1 + int((sc_tf > sc_tf[d_best]).sum())
+                    r_tf_any = 1 + int((sc_tf > sc_tf[d_best_any]).sum())
+                    r_fr_any = 1 + int((sc_fr > sc_fr[d_best_any]).sum())
+
+                    fr_ranks_h[i].append(r_fr)
+                    tf_ranks_h[i].append(r_tf)
+                    tf_any_ranks_h[i].append(r_tf_any)
+                    fr_any_ranks_h[i].append(r_fr_any)
+
+                    top1_j = int(np.argmax(sc_fr))
+                    is_real = top1_j < t0_val
+                    all_tot_h[i] += 1
+                    all_top1_real_h[i] += int(is_real)
+                    if r_fr > 8:
+                        miss_tot_h[i] += 1
+                        miss_top1_real_h[i] += int(is_real)
+                        miss_top1_imag_h[i] += int(not is_real)
+                    if r_fr > 1:
+                        miss1_tot_h[i] += 1
+                        miss1_top1_imag_h[i] += int(not is_real)
+
+            print(f"[tf_vs_fr {name}] {min(a + 4, len(names))}/{len(names)} trajs ({time.time() - t_start:.1f}s)", flush=True)
+
+    fr_all = np.concatenate(fr_ranks_h)
+    tf_all = np.concatenate(tf_ranks_h)
+    tf_any_all = np.concatenate(tf_any_ranks_h)
+    fr_any_all = np.concatenate(fr_any_ranks_h)
+
+    def per_step_stats(ranks_list):
+        return {
+            "median": [float(np.median(x)) for x in ranks_list],
+            "pct_top8": [float((np.asarray(x) <= 8).mean()) for x in ranks_list],
+            "pct_top20": [float((np.asarray(x) <= 20).mean()) for x in ranks_list],
+            "pct_top50": [float((np.asarray(x) <= 50).mean()) for x in ranks_list],
+        }
+
+    fr_curve = per_step_stats(fr_ranks_h)
+    tf_curve = per_step_stats(tf_ranks_h)
+    tf_any_curve = per_step_stats(tf_any_ranks_h)
+
+    # Misses summary overall (h 1..100) and h 17..100 (where imagined candidates exist in j <= s-1-W)
+    def miss_block(sl):
+        mt = int(miss_tot_h[sl].sum())
+        mr = int(miss_top1_real_h[sl].sum())
+        mi = int(miss_top1_imag_h[sl].sum())
+        at = int(all_tot_h[sl].sum())
+        ar = int(all_top1_real_h[sl].sum())
+        return {
+            "n_misses_gt8": mt,
+            "miss_top1_real_pct": mr / max(mt, 1),
+            "miss_top1_imag_pct": mi / max(mt, 1),
+            "all_steps_top1_real_pct": ar / max(at, 1),
+            "all_steps_top1_imag_pct": (at - ar) / max(at, 1),
+        }
+
+    out = {
+        "run": name,
+        "variant": variant,
+        "n_rollouts": len(names) * nt,
+        "freerun_d_best_pre_t0": {
+            "overall_h1_100": rank_summary(fr_all),
+            "by_horizon": {str(h): rank_summary(fr_ranks_h[h - 1]) for h in HORIZONS_HIST},
+            "per_step": fr_curve,
+        },
+        "teacher_forced_d_best_pre_t0": {
+            "overall_h1_100": rank_summary(tf_all),
+            "by_horizon": {str(h): rank_summary(tf_ranks_h[h - 1]) for h in HORIZONS_HIST},
+            "per_step": tf_curve,
+        },
+        "teacher_forced_d_best_any_cand": {
+            "overall_h1_100": rank_summary(tf_any_all),
+            "by_horizon": {str(h): rank_summary(tf_any_ranks_h[h - 1]) for h in HORIZONS_HIST},
+            "per_step": tf_any_curve,
+        },
+        "freerun_d_best_any_cand": {
+            "overall_h1_100": rank_summary(fr_any_all),
+        },
+        "freerun_miss_top1_origin": {
+            "h1_100": miss_block(slice(0, HORIZON)),
+            "h17_100_when_imagined_available": miss_block(slice(W, HORIZON)),
+            "h51_100": miss_block(slice(50, HORIZON)),
+            "per_step_miss_top1_real_pct": (miss_top1_real_h / np.maximum(miss_tot_h, 1)).tolist(),
+            "per_step_miss_top1_imag_pct": (miss_top1_imag_h / np.maximum(miss_tot_h, 1)).tolist(),
+        },
+    }
+
+    out_json = args.out_json or os.path.join("results/mm_picker_diag", f"{name}_tf_vs_fr.json")
+    os.makedirs(os.path.dirname(out_json), exist_ok=True)
+    with open(out_json, "w") as f:
+        json.dump(out, f, indent=2)
+    print(f"Wrote {out_json}", flush=True)
+
+    # 2x2 decisive plot: TF vs FR rank + miss top-1 real-vs-imagined split
+    os.makedirs(args.fig_dir, exist_ok=True)
+    hs = np.arange(1, HORIZON + 1)
+    fig, axes = plt.subplots(2, 2, figsize=(14, 8.8))
+
+    # Panel A: Median rank vs horizon (FR vs TF pre-t0 vs TF any-cand)
+    ax = axes[0, 0]
+    ax.plot(hs, fr_curve["median"], color="#d95f02", lw=2.2, label=f"Free-run (D-best <t0, overall med={out['freerun_d_best_pre_t0']['overall_h1_100']['median']:.0f})")
+    ax.plot(hs, tf_curve["median"], color="#1b9e77", lw=2.2, label=f"Teacher-forced (same D-best <t0, med={out['teacher_forced_d_best_pre_t0']['overall_h1_100']['median']:.0f})")
+    ax.plot(hs, tf_any_curve["median"], color="#386cb0", lw=1.6, ls="--", label=f"Teacher-forced (best any cand, med={out['teacher_forced_d_best_any_cand']['overall_h1_100']['median']:.0f})")
+    ax.axvline(W, color="#666666", ls=":", lw=1.0, label="h = 16 (imagined enter pool at h=17)")
+    ax.set_xlabel("Horizon h", fontsize=9.5)
+    ax.set_ylabel("Median rank of D's best memory (↓ better)", fontsize=9)
+    ax.set_title("Median Rank vs. Horizon: Free-Run vs. Teacher-Forced", fontsize=10.5, fontweight="bold")
+    ax.grid(True, alpha=0.25)
+    ax.legend(loc="upper left", fontsize=8)
+
+    # Panel B: Top-8 / Top-20 / Top-50 recall vs horizon (FR solid vs TF dashed)
+    ax = axes[0, 1]
+    for k_, col in ((8, "#1b9e77"), (20, "#d95f02"), (50, "#e7298a")):
+        fr_m = out["freerun_d_best_pre_t0"]["overall_h1_100"][f"pct_top{k_}"] * 100
+        tf_m = out["teacher_forced_d_best_pre_t0"]["overall_h1_100"][f"pct_top{k_}"] * 100
+        ax.plot(hs, np.array(fr_curve[f"pct_top{k_}"]) * 100, color=col, lw=2.0, label=f"FR Top-{k_} ({fr_m:.1f}%)")
+        ax.plot(hs, np.array(tf_curve[f"pct_top{k_}"]) * 100, color=col, lw=1.8, ls="--", alpha=0.85, label=f"TF Top-{k_} ({tf_m:.1f}%)")
+    ax.set_ylim(0, 102)
+    ax.set_xlabel("Horizon h", fontsize=9.5)
+    ax.set_ylabel("% of steps with D's best in top-k", fontsize=9)
+    ax.set_title("Top-8 / 20 / 50 Recall: Free-Run (solid) vs. Teacher-Forced (dashed)", fontsize=10.5, fontweight="bold")
+    ax.grid(True, alpha=0.25)
+    ax.legend(loc="upper right", ncol=2, fontsize=7.8)
+
+    # Panel C: Overall rank histogram overlaid (FR vs TF)
+    ax = axes[1, 0]
+    rbins = np.unique(np.round(np.logspace(0, 3, 46)).astype(int))
+    rbins = np.concatenate([[0.5], rbins + 0.5])
+    ax.hist(fr_all, bins=rbins, weights=np.ones_like(fr_all) / len(fr_all), alpha=0.5, color="#d95f02", edgecolor="#a63603", lw=0.5,
+            label=f"Free-run (med={out['freerun_d_best_pre_t0']['overall_h1_100']['median']:.0f}, top8={out['freerun_d_best_pre_t0']['overall_h1_100']['pct_top8']*100:.1f}%)")
+    ax.hist(tf_all, bins=rbins, weights=np.ones_like(tf_all) / len(tf_all), alpha=0.55, color="#1b9e77", edgecolor="#006d2c", lw=0.5,
+            label=f"Teacher-forced (med={out['teacher_forced_d_best_pre_t0']['overall_h1_100']['median']:.0f}, top8={out['teacher_forced_d_best_pre_t0']['overall_h1_100']['pct_top8']*100:.1f}%)")
+    ax.axvline(8, color="black", ls="--", lw=1.2, label="Top 8")
+    ax.set_xscale("log")
+    ax.set_xlim(0.8, 1050)
+    ax.set_xlabel("Rank of D's best single memory (< t0)", fontsize=9.5)
+    ax.set_ylabel("Fraction of rollout steps", fontsize=9)
+    ax.set_title("Overall Rank Distribution: Free-Run vs. Teacher-Forced", fontsize=10.5, fontweight="bold")
+    ax.grid(True, which="major", alpha=0.25)
+    ax.legend(loc="upper left", fontsize=8.2)
+
+    # Panel D: Per-step Real vs. Imagined split of picker's Top-1 when D's best is MISSED (rank > 8)
+    ax = axes[1, 1]
+    p_real = np.array(out["freerun_miss_top1_origin"]["per_step_miss_top1_real_pct"]) * 100
+    p_imag = np.array(out["freerun_miss_top1_origin"]["per_step_miss_top1_imag_pct"]) * 100
+    mb_all = out["freerun_miss_top1_origin"]["h1_100"]
+    mb_17 = out["freerun_miss_top1_origin"]["h17_100_when_imagined_available"]
+    mb_51 = out["freerun_miss_top1_origin"]["h51_100"]
+    ax.fill_between(hs, 0, p_real, color="#386cb0", alpha=0.65, label=f"Top-1 is REAL (< t0): {mb_all['miss_top1_real_pct']*100:.1f}% all / {mb_51['miss_top1_real_pct']*100:.1f}% h51–100")
+    ax.fill_between(hs, p_real, p_real + p_imag, color="#e7298a", alpha=0.65, label=f"Top-1 is IMAGINED (≥ t0): {mb_all['miss_top1_imag_pct']*100:.1f}% all / {mb_51['miss_top1_imag_pct']*100:.1f}% h51–100")
+    ax.axvline(W + 1, color="black", ls="--", lw=1.1, label="h = 17 (first step imagined cand exist)")
+    ax.set_xlim(1, 100)
+    ax.set_ylim(0, 102)
+    ax.set_xlabel("Free-run horizon h", fontsize=9.5)
+    ax.set_ylabel("% of misses (D-best rank > 8)", fontsize=9)
+    ax.set_title(f"When D's Best Is Missed: Is Top-1 Real or Imagined? (h17–100: {mb_17['miss_top1_imag_pct']*100:.1f}% imag)", fontsize=10, fontweight="bold")
+    ax.grid(True, alpha=0.25)
+    ax.legend(loc="lower left", fontsize=8, framealpha=0.92)
+
+    fig.suptitle(f"{name} ({variant}) — Decisive Drift Test: Free-Run vs. Teacher-Forced D-Best Rank ({len(names)*nt} rollouts)",
+                 fontsize=13, fontweight="bold")
+    fig.tight_layout(rect=[0, 0, 1, 0.95])
+    f_out = os.path.join(args.fig_dir, f"{name}_tf_vs_fr_rank.png")
+    fig.savefig(f_out, dpi=150)
+    plt.close(fig)
+    print(f"Wrote {f_out} in {time.time() - t_start:.1f}s", flush=True)
+
+
+if __name__ == "__main__":
+    main()
