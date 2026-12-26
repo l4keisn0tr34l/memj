@@ -1091,3 +1091,34 @@ z-hat for generated steps); B's free-run query comes from z-hat tokens, its pref
 - Data fallback if Drive keeps blocking: approved, see 3.4 (use the 11,600 extracted trajectories).
 - Sweep details for the latent-matching weight (my proposal, pending): see the message of 2026-12-24 and
   MEMORY_MAZE_PLAN.md.
+
+
+---
+
+## 4.6 Independent audit, baselines, and eval-only fixes (26 Dec 2026, ~11:30 IST)
+
+*Authorized by the user ("analyse carefully and make decisions on your own guiding your fixes"). Zero changes to running GPU training jobs (`mm_D_s0` untouched) or training recipes.*
+
+### Grid latent-matching rerun (`runs_lm`, λ = 0.1, A and B × 3 seeds): `z-hat` gap settled (`results/diag_zhat_lm.json`)
+Measured on the final 15k checkpoints (`pilot.diag_zhat --freerun`, CPU):
+- **A (`λ = 0.1`, 3 seeds):** one-step `cos(z-hat, z)` rose from `0.481` → `0.952 ± 0.002`; `L2(z-hat, z) / L2(diff)` fell from `0.925` → `0.306`; decoder accuracy on real `z` rose from `58.3%` → `88.4 ± 1.0%` (gap vs `z-hat` `92.9%` shrank from `34.2` → `4.5 pp`). **Yet free-run memory accuracy remained `19.0 ± 0.3%` (vs `18.1 ± 0.6%` original).**
+- **B (`λ = 0.1`, 3 seeds):** one-step `cos(z-hat, z)` rose `0.467` → `0.947 ± 0.001`; decoder on real `z` `57.6%` → `87.1 ± 1.2%`; free-run memory `61.4 ± 0.6%` (vs `61.2 ± 0.3%`), novel `41.5 ± 1.3%` (vs `40.5%`).
+- **Conclusion:** Closing the one-step latent mismatch does **not** prevent A's collapse and does **not** remove B's novel-cell advantage. Both flagged conclusions in §1.7 are robust to the latent mismatch.
+- **Cosine anisotropy caveat:** `λ = 0.1` raises `cos_z_different_frames` from `~0.09` to `0.52–0.57`. Thus A's `freerun_cos_zhat_z (51–100) = 0.595` sits right at the unrelated-frame floor (`0.566`), whereas B's (`0.771`) stays `+0.25` above its floor (`0.520`). Raw free-run cosine should always be read alongside `cos_z_different_frames`.
+
+### Memory Maze trivial baselines & resolution of the `age 301+` anomaly (`results/mm_baselines_audit.json`, `results/mm_baselines_constant.json`)
+Computed on CPU across all 1,000 official Memory Maze eval trajectories (5,371,345 visible tile instances), fitting a per-tile `(y, x)` prior strictly on the frozen 11,100-trajectory training split:
+- **Global majority (always predict free):** `72.84%` overall (`70.71%` on `age 26–100`, `76.15%` on `age 101–300`, **`85.54%`** on `age 301+`, **`87.38%`** on `never`).
+- **Static per-tile `(y, x)` empirical prior** (16/81 LabMaze pillar tiles have `P(wall) >= 0.5`, up to `0.812`; 20/81 corridor intersections have `P(wall) < 0.05`): **`83.15%`** overall (`82.80%` on `age 26–100`, `83.43%` on `age 101–300`, **`87.69%`** on `age 301+`, **`92.73%`** on `never`).
+- **Frozen plateau judge on constant grey (0.5) image + true pose** (100 eval episodes): `66.68%` overall (`70.76%` on `age 301+`).
+- **Consequences:**
+  1. The `age 301+` accuracy jump (`A 84.4%` vs `78.1%` on `age 101–300`) is a **tile-composition / class-imbalance confound**: `age 301+` tiles are `64.0%` border tiles and only `14.5%` walls (vs `29.3%` walls in `age 26–100`).
+  2. Both `mm_A_s0` (`78.14%`) and `mm_B_s0` (`80.66%`) score **below** the static per-tile prior (`83.15%`) over `h 1–100`, dropping below it by `h 11–25` (`A 78.8%`, `B 82.7%`) due to blurry free-running frames evaluated by a sharp-frame-only judge. `B > A` remains consistent across every metric (`+2.5 pp` tile acc, `imgmse 0.0155` vs `0.0167`, `obj 81.1%` vs `79.6%`, `vecmse 5.27` vs `6.53`, `cos 0.388` vs `0.315`), single-seed.
+
+### Eval-only & approved baseline additions (zero impact on running training)
+- **`pilot_mm/evaluate.py` & `scripts/mm_test_table.py` (additive, backwards-compatible):**
+  - Added exact additive confusion rates (`wall_rec_*`, `free_rec_*`, `wall_prec_*`) across all horizon and age bins so `test_eval.combine` pools **class-balanced accuracy** and **wall F1** exactly — eliminating the age-bin class-imbalance confound for `D s0` and all subsequent runs.
+  - Added vectorized GPU **retrieval diagnostics** (`retr_frac_real`, `retr_useful_rate`, `retr_joint_cov`, `retr_joint_cov_real`, plus one-step `retr_joint_cov_mem` / `retr_useful_rate_mem`) for retrieval variants (`B, Bc, Bh, D, E`) so content-only runs (`Bc`, `Bh`) diagnose failure/success mechanisms automatically.
+- **`pilot_mm/baselines.py` & `pilot_mm/probes.py`:** Implemented the approved constant baselines, per-frame `MMAutoencoder` baseline, blur-free `ZProbe`, and Memory Maze paper `MapProbe` (4×1024 MLP on `[z_t, h_t] + pose`), ready for GPU use once the main queue finishes.
+- **Decisions closed:** §4.5a choices 1–9 are already live in `mm_A_s0`/`mm_B_s0`/`mm_D_s0` and recorded as active. Part-7 extraction remains stopped so all runs stay on the frozen 11,100-trajectory manifest without RAM/disk contention.
+- **Grid JEDI-like audit note (for future Memory Maze JEDI planning only; `pilot/` left untouched):** `pilot/train.py:88-91` leaks ground-truth `Ht_next` into `xt` during the 4-step rollout loss, and unweighted `x0`-prediction MSE amplifies low-noise DDIM error by `1/sqrt(1 - alpha_bar)`. Neither affects decoder or Memory Maze results.

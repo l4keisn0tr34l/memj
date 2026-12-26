@@ -32,6 +32,18 @@ def _acc_add(tot, key, correct, n):
     tot[key] = (c + float(correct), m + float(n))
 
 
+def _class_add(tot, prefix, pw, w, m):
+    """Exact additive wall/free confusion counts so combine(parts) pools balanced accuracy and wall F1 exactly."""
+    wm = w & m
+    fm = (~w) & m
+    pm = pw & m
+    tp = (pw & wm).sum()
+    tn = ((~pw) & fm).sum()
+    _acc_add(tot, f"wall_rec_{prefix}", tp, wm.sum())
+    _acc_add(tot, f"free_rec_{prefix}", tn, fm.sum())
+    _acc_add(tot, f"wall_prec_{prefix}", tp, pm.sum())
+
+
 def _finish(tot):
     return {k: (c / m if m else float("nan")) for k, (c, m) in tot.items()} | {k + "_n": m for k, (c, m) in tot.items()}
 
@@ -112,10 +124,11 @@ def _freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_
             zhat = None
             for i in range(horizon):
                 s = t0 + i                                                   # target frame
+                info = {}
                 if incremental:
                     h = feats_all[rows, t0 - 1] if i == 0 else pred.rollout_step(state, zhat, Ar[rr, s - 1], Pr[rr, s - 1], s - 1)
                 else:
-                    h, _ = pred.features(H, Ar, Pr, (s - 1)[:, None], OI, gen)
+                    h, info = pred.features(H, Ar, Pr, (s - 1)[:, None], OI, gen)
                     h = h[:, 0]
                 zhat = model.head(h).float()
                 H[rr, s] = zhat
@@ -124,25 +137,51 @@ def _freerun_core(model, judge, data, lab, idx, dev, t0s, horizon, bs_traj, gen_
                 real = img[b_, s]
                 lw, lo, lv = judge(frame, P[b_, s])
                 pw = lw.float() > 0
-                ok = (pw == wall[b_, s])
+                w = wall[b_, s]
+                ok = (pw == w)
                 v = vis[b_, s]
                 ag = age[:, i]
                 cos = F.cosine_similarity(zhat, Hreal[b_, s], dim=-1)
                 mse = ((frame - real.float() / 255.0) ** 2).mean((1, 2, 3))
                 oko = ((lo.float() > 0) == obj[b_, s])
                 se = (((lv.float() - vec[b_, s]) ** 2).sum(-1) * obj[b_, s])
+                seen = v & (ag > 0)
+                retr_stats = None
+                if "sel" in info:
+                    sel = info["sel"][:, 0]                                  # [R, k]
+                    selv = info["selv"][:, 0]                                # [R, k]
+                    selc = sel.clamp(min=0)
+                    real_sel = selv & (sel <= (t0[:, None] - 1))
+                    sv = vis[b_[:, None], selc]                              # [R, k, 81]
+                    shown_all = (sv & selv[:, :, None]).any(1)
+                    shown_real = (sv & real_sel[:, :, None]).any(1)
+                    useful = (sv & seen[:, None, :]).any(-1) & selv
+                    has_seen = seen.any(-1)
+                    seen_cnt = seen.sum(-1).clamp(min=1).float()
+                    jc_all = (shown_all & seen).sum(-1).float() / seen_cnt
+                    jc_real = (shown_real & seen).sum(-1).float() / seen_cnt
+                    retr_stats = (real_sel.sum(), selv.sum(), useful.sum(),
+                                  jc_all[has_seen].sum(), jc_real[has_seen].sum(), has_seen.sum())
                 for lo_, hi_ in HBINS:
                     if not (lo_ <= i + 1 <= hi_):
                         continue
                     hb = f"h{lo_}_{hi_}"
                     _acc_add(tot, f"tile_all_{hb}", (ok & v).sum(), v.sum())
+                    _class_add(tot, f"all_{hb}", pw, w, v)
                     nev = v & (ag == -2)
                     _acc_add(tot, f"tile_never_{hb}", (ok & nev).sum(), nev.sum())
-                    seen = v & (ag > 0)
                     _acc_add(tot, f"tile_seen_{hb}", (ok & seen).sum(), seen.sum())
+                    _class_add(tot, f"seen_{hb}", pw, w, seen)
                     for alo, ahi in AGE_BINS:
                         m = seen & (ag >= alo) & (ag <= ahi)
                         _acc_add(tot, f"tile_seen_age{alo}_{ahi}_{hb}", (ok & m).sum(), m.sum())
+                        _class_add(tot, f"seen_age{alo}_{ahi}_{hb}", pw, w, m)
+                    if retr_stats is not None:
+                        n_real, n_sel, n_use, jc_a, jc_r, n_hs = retr_stats
+                        _acc_add(tot, f"retr_frac_real_{hb}", n_real, n_sel)
+                        _acc_add(tot, f"retr_useful_rate_{hb}", n_use, n_sel)
+                        _acc_add(tot, f"retr_joint_cov_{hb}", jc_a, n_hs)
+                        _acc_add(tot, f"retr_joint_cov_real_{hb}", jc_r, n_hs)
                     _acc_add(tot, f"obj_{hb}", oko.sum(), oko.numel())
                     _acc_add(tot, f"vecmse_{hb}", se.sum(), obj[b_, s].sum())
                     _acc_add(tot, f"imgmse_{hb}", mse.sum(), R)
@@ -177,21 +216,42 @@ def onestep_eval(model, judge, data, lab, idx, dev, lo=500, bs_traj=4, chunk=128
             for c0 in range(lo, T - 1, chunk):
                 t = torch.arange(c0, min(c0 + chunk, T - 1), device=dev)[None].expand(B, -1)
                 ar = torch.arange(B, device=dev)[:, None]
-                h = feats_all[ar, t] if feats_all is not None else pred.features(H, A, P, t, OI, gen)[0]
+                info = {}
+                if feats_all is not None:
+                    h = feats_all[ar, t]
+                else:
+                    h, info = pred.features(H, A, P, t, OI, gen)
                 zhat = model.head(h).float()
                 zreal = H[ar, t + 1].float()
                 s = t + 1
                 Ps = P[ar, s].reshape(-1, 4)
+                w_all = wall[ar, s].reshape(-1, 81)
+                v = vis[ar, s].reshape(-1, 81)
+                cs = cat[ar, s].reshape(-1, 81)
+                if "sel" in info:
+                    sel = info["sel"]                                        # [B, M, k]
+                    selv = info["selv"]                                      # [B, M, k]
+                    selc = sel.clamp(min=0)
+                    bi = torch.arange(B, device=dev)[:, None, None]
+                    sv = vis[bi, selc]                                       # [B, M, k, 81]
+                    mem_m = (vis[ar, s] & (cat[ar, s] == CAT_MEM))           # [B, M, 81]
+                    has_mem = mem_m.any(-1)                                  # [B, M]
+                    shown_mem = (sv & selv[..., None]).any(2)                # [B, M, 81]
+                    jc_mem = (shown_mem & mem_m).sum(-1).float() / mem_m.sum(-1).clamp(min=1).float()
+                    useful_mem = (sv & mem_m[:, :, None, :]).any(-1) & selv
+                    _acc_add(tot, "retr_joint_cov_mem", jc_mem[has_mem].sum(), has_mem.sum())
+                    _acc_add(tot, "retr_useful_rate_mem", (useful_mem & has_mem[..., None]).sum(),
+                             (selv & has_mem[..., None]).sum())
                 for name, z in (("zhat", zhat), ("realz", zreal)):
                     frame = model.decoder(z).float().clamp(0, 1).reshape(-1, 64, 64, 3)
                     lw = judge(frame, Ps)[0].float() > 0
-                    ok = (lw == wall[ar, s].reshape(-1, 81))
-                    v = vis[ar, s].reshape(-1, 81)
-                    cs = cat[ar, s].reshape(-1, 81)
+                    ok = (lw == w_all)
                     _acc_add(tot, f"tile_all_{name}", (ok & v).sum(), v.sum())
+                    _class_add(tot, f"all_{name}", lw, w_all, v)
                     for cn, cv in (("inwin", CAT_INWIN), ("memory", CAT_MEM), ("novel", CAT_NOVEL)):
                         m = v & (cs == cv)
                         _acc_add(tot, f"tile_{cn}_{name}", (ok & m).sum(), m.sum())
+                        _class_add(tot, f"{cn}_{name}", lw, w_all, m)
                     _acc_add(tot, f"imgmse_{name}", ((frame - img[ar, s].reshape(-1, 64, 64, 3).float() / 255) ** 2).mean((1, 2, 3)).sum(), frame.shape[0])
                 _acc_add(tot, "cos_zhat_z", F.cosine_similarity(zhat, zreal, dim=-1).sum(), zhat[..., 0].numel())
     return _finish(tot)

@@ -8,6 +8,8 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | A window | 0 | 85.6 | 78.8 | 77.2 | 76.9 | 78.1 | 78.1 | 84.4 | 79.6 | 0.0167 | 0.315 |
 | B learned (pose) | 0 | 87.4 | 82.7 | 80.2 | 79.0 | 80.7 | 80.2 | 86.1 | 81.1 | 0.0155 | 0.388 |
+| *baseline: always free* | — | — | — | — | — | 72.8 | 76.2 | 85.5 | — | — | — |
+| *baseline: static tile prior* | — | — | — | — | — | 83.2 | 83.4 | 87.7 | — | — | — |
 
 ## Free-run h 1-100 by layout group (seen-layout 299 episodes, unseen-layout 701)
 

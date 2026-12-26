@@ -1,0 +1,142 @@
+"""CPU unit tests for Memory Maze balanced-accuracy metrics, retrieval diagnostics, baselines, and probes."""
+from __future__ import annotations
+
+import numpy as np
+import torch
+
+from pilot_mm.models import MMWorldModel, DZ, DM
+from pilot_mm.judge import Judge
+from pilot_mm.evaluate import freerun_eval, onestep_eval
+from pilot_mm.test_eval import combine
+from pilot_mm.baselines import MMAutoencoder
+from pilot_mm.probes import (ZProbe, MapProbe, zprobe_loss, map_probe_loss, map_probe_scores,
+                             train_zprobe, eval_zprobe_freerun, train_and_eval_mapprobe)
+
+
+class _DummyTrajData:
+    def __init__(self, n=2, T=60, seed=0):
+        g = torch.Generator().manual_seed(seed)
+        self.items = []
+        for i in range(n):
+            self.items.append({
+                "image": torch.randint(0, 256, (T, 64, 64, 3), dtype=torch.uint8, generator=g),
+                "act": torch.randint(0, 6, (T,), dtype=torch.long, generator=g),
+                "pose": torch.rand((T, 4), dtype=torch.float32, generator=g),
+                "oracle": torch.full((T, 8), -1, dtype=torch.long),
+                "i": i,
+            })
+
+    def __len__(self):
+        return len(self.items)
+
+    def __getitem__(self, i):
+        return self.items[i]
+
+
+def _dummy_lab(n=2, T=60, seed=0):
+    rng = np.random.default_rng(seed)
+    layout = (rng.random((n, 9, 9)) > 0.3).astype(np.uint8)
+    vis_bool = rng.random((n, T, 81)) > 0.7
+    vis_packed = np.packbits(vis_bool, axis=-1)
+    tpos = rng.uniform(0, 9, size=(n, T, 3, 2)).astype(np.float32)
+    tvec = rng.uniform(-4, 4, size=(n, T, 3, 2)).astype(np.float32)
+    return {"vis": vis_packed, "layout": layout, "targets_pos": tpos, "targets_vec": tvec}
+
+
+def test_freerun_and_onestep_balanced_and_retrieval_metrics():
+    dev = torch.device("cpu")
+    data = _DummyTrajData(n=2, T=60, seed=1)
+    lab = _dummy_lab(n=2, T=60, seed=1)
+    judge = Judge().eval()
+
+    # Retrieval variant B: should emit balanced confusion rates AND retrieval diagnostics
+    m_b = MMWorldModel("B", W=8, k=4, lm=0.0).eval()
+    fr_b = freerun_eval(m_b, judge, data, lab, [0, 1], dev, t0s=(30,), horizon=10, bs_traj=2)
+    os_b = onestep_eval(m_b, judge, data, lab, [0, 1], dev, lo=30, bs_traj=2, chunk=16)
+
+    for key in ("wall_rec_all_h1_100", "free_rec_all_h1_100", "wall_prec_all_h1_100",
+                "retr_frac_real_h1_100", "retr_useful_rate_h1_100",
+                "retr_joint_cov_h1_100", "retr_joint_cov_real_h1_100"):
+        assert key in fr_b and (key + "_n") in fr_b, f"missing {key}"
+        assert 0.0 <= fr_b[key] <= 1.0 or np.isnan(fr_b[key])
+
+    assert "retr_joint_cov_mem" in os_b and "retr_useful_rate_mem" in os_b
+    assert "wall_rec_all_zhat" in os_b and "free_rec_all_zhat" in os_b
+
+    # Real-only mode: frac_real must be 1.0 and joint_cov_real == joint_cov
+    fr_b_real = freerun_eval(m_b, judge, data, lab, [0, 1], dev, t0s=(30,), horizon=10, bs_traj=2, real_only=True)
+    assert fr_b_real["retr_frac_real_h1_100"] == 1.0
+    assert abs(fr_b_real["retr_joint_cov_h1_100"] - fr_b_real["retr_joint_cov_real_h1_100"]) < 1e-6
+
+    # Non-retrieval variant A: balanced metrics present, retr_* absent
+    m_a = MMWorldModel("A", W=8, k=4, lm=0.0).eval()
+    fr_a = freerun_eval(m_a, judge, data, lab, [0, 1], dev, t0s=(30,), horizon=10, bs_traj=2)
+    assert "wall_rec_all_h1_100" in fr_a and "free_rec_all_h1_100" in fr_a
+    assert "retr_frac_real_h1_100" not in fr_a
+
+
+def test_combine_pools_balanced_accuracy_exactly():
+    dev = torch.device("cpu")
+    data = _DummyTrajData(n=2, T=60, seed=2)
+    lab = _dummy_lab(n=2, T=60, seed=2)
+    judge = Judge().eval()
+    m = MMWorldModel("B", W=8, k=4, lm=0.0).eval()
+
+    p0 = freerun_eval(m, judge, data, lab, [0], dev, t0s=(30,), horizon=10, bs_traj=1)
+    p1 = freerun_eval(m, judge, data, lab, [1], dev, t0s=(30,), horizon=10, bs_traj=1)
+    pooled = combine({"seen": p0, "unseen": p1})
+    direct = freerun_eval(m, judge, data, lab, [0, 1], dev, t0s=(30,), horizon=10, bs_traj=2)
+
+    for k in ("tile_all_h1_100", "wall_rec_all_h1_100", "free_rec_all_h1_100",
+              "wall_prec_all_h1_100", "retr_frac_real_h1_100", "retr_joint_cov_h1_100"):
+        assert abs(pooled[k] - direct[k]) < 1e-5, f"{k}: pooled {pooled[k]} != direct {direct[k]}"
+
+
+def test_autoencoder_and_probes_shapes_and_grads():
+    ae = MMAutoencoder()
+    img = torch.randint(0, 256, (4, 64, 64, 3), dtype=torch.uint8)
+    rec, z = ae(img)
+    assert rec.shape == (4, 64, 64, 3) and z.shape == (4, DZ)
+    rec.pow(2).mean().backward()
+    assert any(p.grad is not None and p.grad.abs().sum() > 0 for p in ae.encoder.parameters())
+
+    zp = ZProbe()
+    pose = torch.rand(4, 4)
+    wall = torch.randint(0, 2, (4, 81)).bool()
+    vis = torch.ones(4, 81, dtype=torch.bool)
+    obj = torch.ones(4, 3, dtype=torch.bool)
+    vec = torch.randn(4, 3, 2)
+    loss_z, _ = zprobe_loss(zp, z.detach(), pose, wall, vis, obj, vec)
+    loss_z.backward()
+    assert all(p.grad is not None for p in zp.parameters())
+
+    mp = MapProbe()
+    state = torch.randn(4, DZ + DM)
+    loss_m, _ = map_probe_loss(mp, state, pose, wall, vec)
+    loss_m.backward()
+    assert all(p.grad is not None for p in mp.parameters())
+    sc = map_probe_scores(mp, state, pose, wall, vec)
+    assert 0.0 <= sc["walls_acc"] <= 1.0 and sc["objects_mse"] >= 0.0
+
+
+def test_zprobe_and_mapprobe_end_to_end_cpu():
+    dev = torch.device("cpu")
+    data = _DummyTrajData(n=2, T=40, seed=7)
+    lab = _dummy_lab(n=2, T=40, seed=7)
+    # Build tiny in-memory frame pool matching load_pool format
+    timg = np.random.default_rng(7).integers(0, 256, size=(16, 64, 64, 3), dtype=np.uint8)
+    tmeta = {
+        "pose": torch.rand(16, 4),
+        "wall": torch.randint(0, 2, (16, 81)).bool(),
+        "vis": torch.ones(16, 81, dtype=torch.bool),
+        "obj": torch.ones(16, 3, dtype=torch.bool),
+        "vec": torch.randn(16, 3, 2),
+    }
+    for var in ("B", "D"):
+        m = MMWorldModel(var, W=8, k=4, lm=0.0).eval()
+        zp = train_zprobe(m, timg, tmeta, dev, steps=2, bs=4, seed=0)
+        fr = eval_zprobe_freerun(m, zp, data, lab, [0, 1], dev, t0s=(20,), horizon=5, bs_traj=2)
+        assert "tile_all_h1_100" in fr and "wall_rec_all_h1_100" in fr and "tile_all_realz_h1_100" in fr
+        _, mp_sc = train_and_eval_mapprobe(m, data, lab, data, lab, dev,
+                                           steps=2, bs_traj=2, targets_per_traj=4, eval_lo=20, seed=0)
+        assert 0.0 <= mp_sc["walls_acc"] <= 1.0 and mp_sc["objects_mse"] >= 0.0

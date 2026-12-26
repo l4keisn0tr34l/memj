@@ -1,0 +1,58 @@
+{
+  "n_train_layouts": 11100,
+  "n_eval_episodes": 1000,
+  "train_tile_wall_prob_min": 0.0,
+  "train_tile_wall_prob_max": 0.8121621621621622,
+  "n_tiles_prior_wall": 16,
+  "bins": {
+    "all": {
+      "n": 5371345,
+      "wall_frac": 0.2716420188984323,
+      "border_frac": 0.32106036756156975,
+      "always_free_acc": 0.7283579811015677,
+      "tile_prior_acc": 0.8315306501444238
+    },
+    "never": {
+      "n": 2448,
+      "wall_frac": 0.12622549019607843,
+      "border_frac": 0.8508986928104575,
+      "always_free_acc": 0.8737745098039216,
+      "tile_prior_acc": 0.9272875816993464
+    },
+    "seen": {
+      "n": 5368897,
+      "wall_frac": 0.27170832295721076,
+      "border_frac": 0.3208187827034119,
+      "always_free_acc": 0.7282916770427892,
+      "tile_prior_acc": 0.8314869888545078
+    },
+    "age_1_25": {
+      "n": 510421,
+      "wall_frac": 0.28766645572968197,
+      "border_frac": 0.30672523270006524,
+      "always_free_acc": 0.712333544270318,
+      "tile_prior_acc": 0.8350949510306198
+    },
+    "age_26_100": {
+      "n": 2935531,
+      "wall_frac": 0.2929108907383366,
+      "border_frac": 0.2809317973477371,
+      "always_free_acc": 0.7070891092616634,
+      "tile_prior_acc": 0.8280001130970853
+    },
+    "age_101_300": {
+      "n": 1853501,
+      "wall_frac": 0.2384956900481845,
+      "border_frac": 0.37590646026087926,
+      "always_free_acc": 0.7615043099518155,
+      "tile_prior_acc": 0.8343157084889622
+    },
+    "age_301_1000000": {
+      "n": 69444,
+      "wall_frac": 0.14460572547664305,
+      "border_frac": 0.6401848971833419,
+      "always_free_acc": 0.8553942745233569,
+      "tile_prior_acc": 0.8768648119347964
+    }
+  }
+}

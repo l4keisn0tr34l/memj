@@ -47,6 +47,44 @@ for v in vs:
         "tile_seen_age101_300_h1_100", "tile_seen_age301_1000000_h1_100", "obj_h1_100"))
         + f" | {cell(v, fr('imgmse_h1_100'), 1, 4)} | {cell(v, fr('cos_zhat_z_h1_100'), 1, 3)} |")
 
+if os.path.exists("results/mm_baselines_audit.json"):
+    bl = json.load(open("results/mm_baselines_audit.json"))["bins"]
+    out.append(f"| *baseline: always free* | — | — | — | — | — | {100*bl['all']['always_free_acc']:.1f} | "
+               f"{100*bl['age_101_300']['always_free_acc']:.1f} | {100*bl['age_301_1000000']['always_free_acc']:.1f} | — | — | — |")
+    out.append(f"| *baseline: static tile prior* | — | — | — | — | — | {100*bl['all']['tile_prior_acc']:.1f} | "
+               f"{100*bl['age_101_300']['tile_prior_acc']:.1f} | {100*bl['age_301_1000000']['tile_prior_acc']:.1f} | — | — | — |")
+
+bal_vs = [v for v in vs if all("wall_rec_all_h1_100" in R[v][s]["freerun"]["all"] for s in R[v])]
+if bal_vs:
+    def _bal(pfx, g="all"):
+        return lambda d: 0.5 * (d["freerun"][g][f"wall_rec_{pfx}"] + d["freerun"][g][f"free_rec_{pfx}"])
+
+    def _f1(pfx, g="all"):
+        def f(d):
+            p = d["freerun"][g][f"wall_prec_{pfx}"]
+            r = d["freerun"][g][f"wall_rec_{pfx}"]
+            return (2 * p * r / (p + r)) if (p + r) > 0 else float("nan")
+        return f
+
+    out += ["", "## Free-run class-balanced accuracy & wall F1 (%) — unconfounded across age bins", "",
+            "| variant | bal acc h 1-100 | wall rec | free rec | wall F1 | bal age 1-25 | bal age 26-100 | bal age 101-300 | bal age 301+ |",
+            "|---|---|---|---|---|---|---|---|---|"]
+    for v in bal_vs:
+        out.append(f"| {NAMES[v]} | {cell(v, _bal('all_h1_100'))} | {cell(v, fr('wall_rec_all_h1_100'))} | "
+                   f"{cell(v, fr('free_rec_all_h1_100'))} | {cell(v, _f1('all_h1_100'))} | "
+                   f"{cell(v, _bal('seen_age1_25_h1_100'))} | {cell(v, _bal('seen_age26_100_h1_100'))} | "
+                   f"{cell(v, _bal('seen_age101_300_h1_100'))} | {cell(v, _bal('seen_age301_1000000_h1_100'))} |")
+
+retr_vs = [v for v in vs if all("retr_frac_real_h1_100" in R[v][s]["freerun"]["all"] for s in R[v])]
+if retr_vs:
+    out += ["", "## Free-run retrieval diagnostics, h 1-100 (%)", "",
+            "| variant | share real | useful rate | joint coverage (all) | joint coverage (real picks) | one-step mem joint cov |",
+            "|---|---|---|---|---|---|"]
+    for v in retr_vs:
+        os_jc = cell(v, os_("retr_joint_cov_mem")) if all("retr_joint_cov_mem" in R[v][s]["onestep"]["all"] for s in R[v]) else "—"
+        out.append(f"| {NAMES[v]} | {cell(v, fr('retr_frac_real_h1_100'))} | {cell(v, fr('retr_useful_rate_h1_100'))} | "
+                   f"{cell(v, fr('retr_joint_cov_h1_100'))} | {cell(v, fr('retr_joint_cov_real_h1_100'))} | {os_jc} |")
+
 out += ["", "## Free-run h 1-100 by layout group (seen-layout 299 episodes, unseen-layout 701)", "",
         "| variant | accuracy, all | seen-layout | unseen-layout | cosine, all | cosine seen-layout | cosine unseen-layout |",
         "|---|---|---|---|---|---|---|"]
