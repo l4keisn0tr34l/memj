@@ -24,3 +24,12 @@ Two failure paths can leave the remaining seeds NOT running, which is not accept
 Also: relaunch with the ORIGINAL job list "E:1,Bh:1,E:2,Bh:2" in every path (the queue skips jobs with train_done.json and re-runs a missing post for finished jobs), so the relaunch is identical to the recorded command and also covers a crashed or un-posted E s1.
 Note in the status report that the halted wrapper writes COMPLETED_STOPPED to STATUS_MORNING.md, which is expected and gets corrected by the relaunch.
 ```
+
+## v2 Review Pushed — Waiting for GitHub Approval (2026-12-28 04:55:52 IST / 2026-12-27T23:25:52Z)
+
+- Archived v1 rejection to `approvals/history/gap_probe_v1.rejected`.
+- Updated `scripts/mm_gap_probe.sh` with the 4 requested fixes (`scripts/mm_gap_arm_watcher.sh` byte-identical to v1).
+- State: `WAITING_FOR_GITHUB_APPROVAL` (NOT armed; `logs/OVERNIGHT_HALT` absent).
+- v2 SHA-256s:
+  - `scripts/mm_gap_probe.sh`: `4c31a6f920b0d94651a44c770635dd31f7c1a4d4ca0167f6ab93b0cb6832a926`
+  - `scripts/mm_gap_arm_watcher.sh`: `42d408e49de6df381600cb86204cf52ac82bbe789d2234633dfe084eb94af1bc`

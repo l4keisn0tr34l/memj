@@ -118,13 +118,14 @@ restore_and_relaunch() {
   restore_logs_markers "${MAIN_LOGS}"
   log "Markers restored: removed OVERNIGHT_HALT, mm_e_bh_seeds12.done, mm_overnight.done; restored ALLOW_MM_E_BH_SEEDS_1_2 and PAUSE_GRID."
 
-  # 2. Relaunch Bh:1,E:2,Bh:2 with the exact recorded command, cwd, env, gates, and original
-  #    end-of-run behavior (mm_seed0_post.sh lines 90-103) unless already running.
+  # 2. Relaunch E:1,Bh:1,E:2,Bh:2 (exact recorded job list; queue skips jobs with train_done.json
+  #    and re-runs any missing post, so it also recovers an incomplete/un-posted E s1) with the
+  #    exact recorded command, cwd, env, gates, and original end-of-run behavior (mm_seed0_post.sh lines 90-103).
   local relaunch_pid=""
-  if pgrep -f "pilot_mm\.queue .*--jobs Bh:1,E:2,Bh:2" >/dev/null 2>&1 || pgrep -f "pilot_mm\.train .*--variant Bh .*--seed 1" >/dev/null 2>&1; then
-    log "WARN: Bh:1,E:2,Bh:2 queue or Bh s1 already appears to be running; not double-launching."
+  if pgrep -f "pilot_mm\.queue .*--jobs E:1,Bh:1,E:2,Bh:2" >/dev/null 2>&1 || pgrep -f "pilot_mm\.train" >/dev/null 2>&1; then
+    log "WARN: E:1,Bh:1,E:2,Bh:2 queue or training job already appears to be running; not double-launching."
   else
-    log "Relaunching Bh:1,E:2,Bh:2 queue + post-completion wrapper in ${MAIN_REPO}..."
+    log "Relaunching E:1,Bh:1,E:2,Bh:2 queue + post-completion wrapper in ${MAIN_REPO}..."
     nohup bash -c '
       set -euo pipefail
       cd /home/aarnav/attjep
@@ -135,9 +136,10 @@ restore_and_relaunch() {
       export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
       JUDGE=$($PY -c "import json; print(json.load(open('\''runs_mm/judge_selected.json'\''))['\''path'\''])")
       touch logs/ALLOW_MM_E_BH_SEEDS_1_2
-      echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] RESUME_E_BH_SEEDS_1_2 (Bh:1, E:2, Bh:2 at λ=0; nothing else allowed)" | tee -a logs/mm_seed0_post.log logs/mm_e_bh_seeds12_queue.log
+      $PY scripts/mm_overnight_status.py --state "RUNNING" --step "resumed_E1_Bh1_E2_Bh2_after_gap" --failure "" || true
+      echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] RESUME_E_BH_SEEDS_1_2 (E:1, Bh:1, E:2, Bh:2 at λ=0; nothing else allowed)" | tee -a logs/mm_seed0_post.log logs/mm_e_bh_seeds12_queue.log
       $PY -m pilot_mm.queue \
-        --jobs "Bh:1,E:2,Bh:2" \
+        --jobs "E:1,Bh:1,E:2,Bh:2" \
         --max_seed 0 \
         --allow_e_bh_seeds_1_2 \
         --lm 0 \
@@ -160,15 +162,26 @@ restore_and_relaunch() {
     log "Relaunch wrapper started (PID=${relaunch_pid}, log=${MAIN_LOGS}/mm_gap_relaunch.log)"
   fi
 
-  # 3. Step 4d: Verify Bh s1 is running and diff runs_mm/mm_Bh_s1/meta.json vs mm_Bh_s0/meta.json
+  # 3. Step 4d: Verify relaunch — wait up to 10 minutes (600 s) for a pilot_mm.train process to start;
+  #    report which variant/seed started (Bh s1 if E s1 was complete, otherwise E s1), and diff meta.json
+  #    against mm_Bh_s0 when Bh s1 starts.
   local verify_ok=0
-  local bh_pid=""
+  local train_pid=""
+  local train_cmd=""
+  local started_variant=""
+  local started_seed=""
   local waited=0
-  while [ "${waited}" -lt 120 ]; do
-    bh_pid=$(pgrep -f "pilot_mm\.train .*--variant Bh .*--seed 1" | head -n 1 || true)
-    if [ -n "${bh_pid}" ] && [ -f "${MAIN_REPO}/runs_mm/mm_Bh_s1/meta.json" ]; then
-      verify_ok=1
-      break
+  while [ "${waited}" -lt 600 ]; do
+    train_pid=$(pgrep -f "pilot_mm\.train" | head -n 1 || true)
+    if [ -n "${train_pid}" ]; then
+      train_cmd=$(tr '\0' ' ' < "/proc/${train_pid}/cmdline" 2>/dev/null || echo "")
+      started_variant=$(printf "%s\n" "${train_cmd}" | awk '{for(i=1;i<=NF;i++) if($i=="--variant") print $(i+1)}')
+      started_seed=$(printf "%s\n" "${train_cmd}" | awk '{for(i=1;i<=NF;i++) if($i=="--seed") print $(i+1)}')
+      if [ -n "${started_variant}" ] && [ -n "${started_seed}" ] \
+         && [ -f "${MAIN_REPO}/runs_mm/mm_${started_variant}_s${started_seed}/meta.json" ]; then
+        verify_ok=1
+        break
+      fi
     fi
     sleep 5
     waited=$((waited + 5))
@@ -176,7 +189,8 @@ restore_and_relaunch() {
 
   local diff_report=""
   if [ "${verify_ok}" = "1" ]; then
-    diff_report=$("${PY}" - << 'PYEOF'
+    if [ "${started_variant}" = "Bh" ] && [ "${started_seed}" = "1" ]; then
+      diff_report=$("${PY}" - << 'PYEOF'
 import json
 s0 = json.load(open("/home/aarnav/attjep/runs_mm/mm_Bh_s0/meta.json"))
 s1 = json.load(open("/home/aarnav/attjep/runs_mm/mm_Bh_s1/meta.json"))
@@ -209,17 +223,18 @@ for line in diffs:
     print(line)
 PYEOF
 )
-    local bh_cmd
-    bh_cmd=$(tr '\0' ' ' < "/proc/${bh_pid}/cmdline" 2>/dev/null || echo "<unreadable>")
-    log "RELAUNCH_VERIFIED: Bh s1 PID=${bh_pid} cmd=${bh_cmd}"
+    else
+      diff_report="Started \`mm_${started_variant}_s${started_seed}\` (expected when E s1 was incomplete/un-posted; Bh s1 will follow automatically)."
+    fi
+    log "RELAUNCH_VERIFIED: started mm_${started_variant}_s${started_seed} PID=${train_pid} cmd=${train_cmd}"
     log "${diff_report}"
     local body_verified
     body_verified="- Probe phase status: \`${PROBE_STATUS}\` (exit rc=${exit_rc})
 - Markers restored in \`${MAIN_LOGS}\`: removed \`OVERNIGHT_HALT\`, \`mm_e_bh_seeds12.done\`, \`mm_overnight.done\`; restored \`ALLOW_MM_E_BH_SEEDS_1_2\` and \`PAUSE_GRID\`.
-- Relaunch wrapper PID: \`${relaunch_pid:-existing}\`
-- Verified \`mm_Bh_s1\` running: PID \`${bh_pid}\`
-  - cmdline: \`${bh_cmd}\`
-- \`meta.json\` diff (\`mm_Bh_s0\` vs \`mm_Bh_s1\`):
+- Relaunch wrapper PID: \`${relaunch_pid:-existing}\` (job list: \`E:1,Bh:1,E:2,Bh:2\`; \`STATUS_MORNING.md\` reset from \`COMPLETED_STOPPED\` to \`RUNNING\`)
+- Verified \`pilot_mm.train\` running: **\`${started_variant} s${started_seed}\`** (PID \`${train_pid}\`, after ${waited}s)
+  - cmdline: \`${train_cmd}\`
+- Verification / \`meta.json\` diff:
 ${diff_report}"
     if [ -n "${FINAL_TABLE_MD}" ]; then
       body_verified="${body_verified}
@@ -229,12 +244,12 @@ ${FINAL_TABLE_MD}"
     fi
     push_status "Restore & Relaunch Verified" "${body_verified}"
   else
-    log "ERROR: Relaunch verification timed out after 120s (bh_pid='${bh_pid}', meta_exists=$(test -f "${MAIN_REPO}/runs_mm/mm_Bh_s1/meta.json" && echo yes || echo no))"
+    log "ERROR: Relaunch verification timed out after 600s (train_pid='${train_pid}', variant='${started_variant}', seed='${started_seed}')"
     local relaunch_tail
     relaunch_tail=$(tail -n 30 "${MAIN_LOGS}/mm_gap_relaunch.log" 2>/dev/null || echo "<empty>")
     push_status "Restore Launched — Verification FAILED" "- Probe phase status: \`${PROBE_STATUS}\` (exit rc=${exit_rc})
-- Markers restored; relaunch wrapper PID: \`${relaunch_pid:-existing}\`
-- WARNING: \`mm_Bh_s1\` process or \`runs_mm/mm_Bh_s1/meta.json\` did not appear within 120s.
+- Markers restored; relaunch wrapper PID: \`${relaunch_pid:-existing}\` (job list: \`E:1,Bh:1,E:2,Bh:2\`)
+- WARNING: no \`pilot_mm.train\` process with \`meta.json\` appeared within 600s (last seen pid=\`${train_pid:-none}\`, variant=\`${started_variant:-none}\`, seed=\`${started_seed:-none}\`).
 - Tail of \`logs/mm_gap_relaunch.log\`:
 \`\`\`
 ${relaunch_tail}
@@ -249,6 +264,9 @@ log "mm_gap_probe.sh started (PID=$$). Waiting for E s1 to finish and queue to h
 # =====================================================================
 # STEP 4a: Wait for E s1 completion + clean queue/wrapper exit
 # =====================================================================
+HALT_WAIT_START_EPOCH=0
+WAIT_TIMEOUT_SEC=2700
+
 while true; do
   # Check if halt failed and Bh s1 already started
   if [ -d "${MAIN_REPO}/runs_mm/mm_Bh_s1" ] || pgrep -f "pilot_mm\.train .*--variant Bh .*--seed 1" >/dev/null 2>&1; then
@@ -297,15 +315,39 @@ while true; do
     break
   fi
 
-  # Detect abnormal exit: queue AND wrapper exited without E s1 completing
+  # Wait timeout: once E s1 is complete and pilot_mm.queue has exited, if the full wait condition
+  # isn't met within 45 minutes (2700s), skip the probe, restore and relaunch, reporting lingering procs.
+  if [ "${e_train_ok}" = "1" ] && [ "${e_post_ok}" = "1" ] && [ "${q_alive}" = "0" ]; then
+    NOW_EPOCH=$(date +%s)
+    if [ "${HALT_WAIT_START_EPOCH}" = "0" ]; then
+      HALT_WAIT_START_EPOCH="${NOW_EPOCH}"
+      log "E s1 complete and pilot_mm.queue exited; starting ${WAIT_TIMEOUT_SEC}s wait timer for remaining processes (post=${post_alive}, stop=${stop_alive}, train=${train_alive}, eval=${eval_alive})."
+    elif [ $((NOW_EPOCH - HALT_WAIT_START_EPOCH)) -ge "${WAIT_TIMEOUT_SEC}" ]; then
+      LINGERING=$(pgrep -af "pilot_mm\.queue|scripts/mm_seed0_post\.sh|scripts/mm_stop_after_seed0\.sh|pilot_mm\.train|pilot_mm\.test_eval" 2>/dev/null || echo "<none>")
+      log "WAIT_TIMEOUT_45M: E s1 complete and pilot_mm.queue exited >45m ago; still alive: ${LINGERING}. Skipping probe, restoring markers, and relaunching."
+      PROBE_STATUS="SKIPPED_WAIT_TIMEOUT_45M"
+      RESTORE_NEEDED=1
+      push_status "Wait Timeout (45 min) — Skipping Probe & Relaunching" "- \`E s1\` is complete and \`pilot_mm.queue\` exited >45 minutes ago, but the full wait condition was not met.
+- Process(es) still alive:
+\`\`\`
+${LINGERING}
+\`\`\`
+- Skipping probe; restoring markers and relaunching \`--jobs E:1,Bh:1,E:2,Bh:2\`."
+      exit 0
+    fi
+  fi
+
+  # Detect abnormal exit: queue AND wrapper exited without E s1 completing (e.g. E s1 crashed and
+  # OVERNIGHT_HALT cleared its retry, or test_eval failed twice). Skip the probe, but DO restore
+  # markers and relaunch original --jobs E:1,Bh:1,E:2,Bh:2 so remaining seeds are never lost.
   if [ "${q_alive}" = "0" ] && [ "${post_alive}" = "0" ] && [ "${train_alive}" = "0" ] && [ "${eval_alive}" = "0" ] && [ "${e_post_ok}" = "0" ]; then
     sleep 10
     if ! pgrep -f "pilot_mm\.queue|scripts/mm_seed0_post\.sh|pilot_mm\.train|pilot_mm\.test_eval" >/dev/null 2>&1; then
-      log "ERROR: Queue and wrapper exited without E s1 completing (e_train_ok=${e_train_ok}, e_post_ok=${e_post_ok}). Removing OVERNIGHT_HALT and exiting without running probe."
-      rm -f "${MAIN_LOGS}/OVERNIGHT_HALT"
-      PROBE_STATUS="ABORTED_E_S1_INCOMPLETE"
-      push_status "Aborted — Queue Exited Without E s1 Complete" "- Queue & wrapper exited while \`e_train_ok=${e_train_ok}\`, \`e_post_ok=${e_post_ok}\`.
-- Removed \`logs/OVERNIGHT_HALT\` and exited without touching GPU or relaunching."
+      log "ABNORMAL_EXIT: Queue and wrapper exited without E s1 completing (e_train_ok=${e_train_ok}, e_post_ok=${e_post_ok}). Skipping probe; restoring markers and relaunching E:1,Bh:1,E:2,Bh:2."
+      PROBE_STATUS="SKIPPED_E_S1_ABNORMAL_EXIT"
+      RESTORE_NEEDED=1
+      push_status "Abnormal Exit — Skipping Probe & Relaunching" "- Queue & wrapper exited while \`e_train_ok=${e_train_ok}\`, \`e_post_ok=${e_post_ok}\`.
+- Skipping probe; restoring markers and relaunching original \`--jobs E:1,Bh:1,E:2,Bh:2\` so \`E s1\` can resume/post and remaining seeds are not lost."
       exit 1
     fi
   fi
@@ -314,11 +356,12 @@ while true; do
 done
 
 # From this point on, E s1 is finished and the queue has halted on OVERNIGHT_HALT.
-# The EXIT trap MUST restore markers and relaunch Bh:1,E:2,Bh:2 no matter what happens next.
+# The EXIT trap MUST restore markers and relaunch E:1,Bh:1,E:2,Bh:2 no matter what happens next.
 RESTORE_NEEDED=1
 
 push_status "E s1 Finished & Queue Halted" "- Verified \`runs_mm/mm_E_s1/ckpt_final.pt\`, \`train_done.json\`, \`results/mm_test/mm_E_s1.json\`, and \`post_done\`.
 - Confirmed \`pilot_mm.queue\`, \`mm_seed0_post.sh\`, and \`mm_stop_after_seed0.sh\` all exited cleanly with no \`Bh s1\` started.
+- Note: the halted wrapper wrote \`COMPLETED_STOPPED\` to \`STATUS_MORNING.md\`; this is expected and gets corrected by the relaunch.
 - \`RESTORE_NEEDED=1\` armed; proceeding to GPU check and fixed MapProbe pilots."
 
 # =====================================================================
