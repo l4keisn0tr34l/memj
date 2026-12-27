@@ -95,8 +95,8 @@ Success bar for the content-only scorer variants (Bc, Bh; no pose in query/key):
 
 | variant | TF tie-aware Top-8 / Med | FR tie-aware Top-8 / Med | FR tie-aware h=1 → h=100 | TF single d_best Top-8 / Med | FR single d_best Top-8 / Med | Tied-miss Top-1 imag (h 51-100) |
 |---|---:|---:|---:|---:|---:|---:|
-| B learned (pose) | 56.7% / 6 | 32.1% / 25 | 56.9% → 20.6% | 25.1% / 34 | 12.0% / 80 | 9.8% (single) |
-| Bc content-only scorer (no pose in query/key) | 45.1% / 11 | 19.1% / 55 | 48.0% → 9.8% | 16.8% / 59 | 5.5% / 164 | 0.9% (single) |
+| B learned (pose) | 56.7% / 6 | 32.1% / 25 | 56.9% → 20.6% | 25.1% / 34 | 12.0% / 80 | 11.1% |
+| Bc content-only scorer (no pose in query/key) | 45.1% / 11 | 19.1% / 55 | 48.0% → 9.8% | 16.8% / 59 | 5.5% / 164 | 0.9% |
 | Bh content-only scorer, soft-to-hard (no pose in query/key) | 62.7% / 4 | 22.9% / 58 | 62.7% → 8.8% | 29.7% / 26 | 8.6% / 152 | 53.4% |
 | Bh content-only scorer, soft-to-hard (real-only) | 62.7% / 4 | 27.7% / 39 | 62.7% → 12.7% | 29.7% / 26 | 10.4% / 117 | 0.0% |
 | *exact random chance (hypergeometric, mean 11.5 ties)* | 14.2% / E=119 | 14.2% / E=119 | — | 1.85% / — | 1.85% / — | — |

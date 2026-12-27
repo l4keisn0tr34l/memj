@@ -248,7 +248,7 @@ if rk_loaded:
         if "freerun_tied_miss_top1_origin" in d:
             m51_str = f"{d['freerun_tied_miss_top1_origin']['h51_100']['miss_top1_imag_pct'] * 100:.1f}%"
         else:
-            m51_str = f"{d['freerun_miss_top1_origin']['h51_100']['miss_top1_imag_pct'] * 100:.1f}% (single)"
+            m51_str = "—"
         if ft and tt:
             ft_o, tt_o = ft["overall_h1_100"], tt["overall_h1_100"]
             h1 = ft["by_horizon"]["1"]["pct_top8"] * 100

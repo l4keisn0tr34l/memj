@@ -1,11 +1,11 @@
-# Overnight Status — 27 Dec 2026 14:38 IST
+# Overnight Status — 27 Dec 2026 16:11 IST
 
 - **Supervisor state:** `SUPERVISOR_STOPPED (watcher chain active)` (current/last step: `step1_mm_G_s0_training`)
 - **Failure / halt reason:** `None`
 - **Guardrails:** `logs/PAUSE_GRID`=present, `logs/ALLOW_MM_SEEDS_1_2`=absent (general seeds 1-2 gated), `logs/ALLOW_MM_E_BH_SEEDS_1_2`=inactive
 - **Local plan:** Seed-0 pass (`A..G`) → `mm_seed0_post.sh` (`A/B` backfill, `Geom s0`, 9 `MapProbe`s) → `E s0` picker diags → **Seeds 1–2 of `E` and `Bh` only (`E:1, Bh:1, E:2, Bh:2`, `λ=0`)** → **STOP** (nothing else queued; `λ=0.01` & longer rollouts deferred to Arsh's GPUs).
-- **Hardware:** GPU `66%` util, `3954/8192 MiB`, `62.6 °C` | Disk free: repo `820.8 GB`, C: `33.5 GB`
-- **Currently training:** `runs_mm/mm_G_s0` at step `4600` (loss `0.00638203788548708`, stalled `0s`)
+- **Hardware:** GPU `54%` util, `3954/8192 MiB`, `61.5 °C` | Disk free: repo `820.8 GB`, C: `33.5 GB`
+- **Currently training:** `runs_mm/mm_G_s0` at step `20400` (loss `0.0037314705550670624`, stalled `0s`)
 
 ## Completed Milestones (IST)
 
@@ -127,8 +127,8 @@ Success bar for the content-only scorer variants (Bc, Bh; no pose in query/key):
 
 | variant | TF tie-aware Top-8 / Med | FR tie-aware Top-8 / Med | FR tie-aware h=1 → h=100 | TF single d_best Top-8 / Med | FR single d_best Top-8 / Med | Tied-miss Top-1 imag (h 51-100) |
 |---|---:|---:|---:|---:|---:|---:|
-| B learned (pose) | 56.7% / 6 | 32.1% / 25 | 56.9% → 20.6% | 25.1% / 34 | 12.0% / 80 | 9.8% (single) |
-| Bc content-only scorer (no pose in query/key) | 45.1% / 11 | 19.1% / 55 | 48.0% → 9.8% | 16.8% / 59 | 5.5% / 164 | 0.9% (single) |
+| B learned (pose) | 56.7% / 6 | 32.1% / 25 | 56.9% → 20.6% | 25.1% / 34 | 12.0% / 80 | 11.1% |
+| Bc content-only scorer (no pose in query/key) | 45.1% / 11 | 19.1% / 55 | 48.0% → 9.8% | 16.8% / 59 | 5.5% / 164 | 0.9% |
 | Bh content-only scorer, soft-to-hard (no pose in query/key) | 62.7% / 4 | 22.9% / 58 | 62.7% → 8.8% | 29.7% / 26 | 8.6% / 152 | 53.4% |
 | Bh content-only scorer, soft-to-hard (real-only) | 62.7% / 4 | 27.7% / 39 | 62.7% → 12.7% | 29.7% / 26 | 10.4% / 117 | 0.0% |
 | *exact random chance (hypergeometric, mean 11.5 ties)* | 14.2% / E=119 | 14.2% / E=119 | — | 1.85% / — | 1.85% / — | — |
