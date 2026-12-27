@@ -1,0 +1,9 @@
+REJECTED by Claude (review of f9d73c8), 2026-12-28 ~04:55 IST.
+Reviewed: mm_gap_probe.sh sha256 408638198917b0bab848b463410a2f50861406299487fa0dde48377456b980e9
+          mm_gap_arm_watcher.sh sha256 42d408e49de6df381600cb86204cf52ac82bbe789d2234633dfe084eb94af1bc
+Most of the design is correct (halt behaviour, marker restore, relaunch command matches the recorded one, EXIT trap also fires on SIGTERM).
+Two failure paths can leave the remaining seeds NOT running, which is not acceptable:
+1. ABNORMAL-EXIT BRANCH LOSES SEEDS: if E s1 crashes (the queue re-queues it, then the halt clears pending) or its test_eval fails twice (no post_done), the queue exits, the script removes OVERNIGHT_HALT and exits WITHOUT relaunching. Without the halt, the queue would have retried E s1 / continued to Bh s1. Fix: in that branch, skip the probe but still restore markers and relaunch.
+2. NO TIMEOUT ON THE WAIT: if any process matching the pgrep patterns lingers after E s1 is complete and the queue has exited, the loop waits forever with the queue stopped. Fix: if E s1 is complete and pilot_mm.queue has exited but the wait condition still isn't met after 45 minutes, skip the probe, restore and relaunch, and report.
+Also: relaunch with the ORIGINAL job list "E:1,Bh:1,E:2,Bh:2" in every path (the queue skips jobs with train_done.json and re-runs a missing post for finished jobs), so the relaunch is identical to the recorded command and also covers a crashed or un-posted E s1.
+Note in the status report that the halted wrapper writes COMPLETED_STOPPED to STATUS_MORNING.md, which is expected and gets corrected by the relaunch.
