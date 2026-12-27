@@ -34,6 +34,7 @@ fi
 
 # 1b. Train each requested variant at lambda = 0.01, seed 0, 50k steps
 for v in $VARIANTS; do
+  [ -f logs/OVERNIGHT_HALT ] && echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] HALT: logs/OVERNIGHT_HALT present" && exit 1
   r="runs_mm_lam001/mm_${v}_s0"
   if [ ! -f "$r/train_done.json" ]; then
     echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] start mm_${v}_s0 (lam=0.01)" | tee -a logs/mm_lam001_post.log
@@ -44,6 +45,7 @@ done
 
 # 2. Validation-only evaluation (500 val trajs) for BOTH lambda = 0 and lambda = 0.01
 for v in $VARIANTS; do
+  [ -f logs/OVERNIGHT_HALT ] && exit 1
   if [ -f "runs_mm/mm_${v}_s0/ckpt_final.pt" ] && [ ! -f "results/mm_val/mm_${v}_s0_lam0.json" ]; then
     echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] val_eval mm_${v}_s0 (lam=0)" | tee -a logs/mm_lam001_post.log
     $PY -m pilot_mm.val_eval "runs_mm/mm_${v}_s0" --judge "$JUDGE" --out results/mm_val >> "logs/runs_mm_lam001/mm_${v}_s0_lam0.val.log" 2>&1
@@ -74,6 +76,7 @@ done
 
 # 4. Official TEST evaluation + test picker diagnostics for lambda = 0.01 (reporting only)
 for v in $VARIANTS; do
+  [ -f logs/OVERNIGHT_HALT ] && exit 1
   r="runs_mm_lam001/mm_${v}_s0"
   if [ -f "$r/ckpt_final.pt" ] && [ ! -f "results/mm_test_lam001/mm_${v}_s0.json" ]; then
     echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] test_eval mm_${v}_s0 (lam=0.01)" | tee -a logs/mm_lam001_post.log

@@ -136,8 +136,8 @@ halt_on_failure() {
   local step_lbl="$1"
   local reason="$2"
   touch logs/PAUSE_GRID
-  log "HALT_ON_FAILURE step=${step_lbl} reason=${reason}"
-  # Stop scheduling any NEW jobs; do NOT kill a healthy running training job
+  touch logs/OVERNIGHT_HALT
+  log "HALT_ON_FAILURE step=${step_lbl} reason=${reason} (logs/OVERNIGHT_HALT set; running job left intact, zero new jobs will start)"
   update_tables_and_status "HALTED_ON_FAILURE" "$step_lbl" "$reason"
   commit_milestone "Overnight supervisor halt at ${step_lbl}: ${reason}" 0
   touch logs/PAUSE_GRID
@@ -173,6 +173,8 @@ wait_monitored() {
   return $?
 }
 
+# Clear any stale halt marker ONLY at fresh manual startup (never clears mid-run)
+rm -f logs/OVERNIGHT_HALT
 log "SUPERVISOR_STARTED pid=$$ (VARIANTS='A B Bh'; ALLOW_MM_SEEDS_1_2 absent)"
 check_health_or_halt "startup"
 update_tables_and_status "RUNNING" "step1_seed0_queue" ""
@@ -230,9 +232,11 @@ while true; do
 done
 
 # ------------------------------------------------------------------ STEP 2: mm_seed0_post.sh
-if [ ! -f runs_mm/mm_G_s0/post_done ]; then
-  halt_on_failure "step2_seed0_post" "Refusing to run mm_seed0_post.sh: runs_mm/mm_G_s0/post_done missing"
-fi
+for req_v in E C G; do
+  if [ ! -f "runs_mm/mm_${req_v}_s0/post_done" ]; then
+    halt_on_failure "step2_seed0_post" "Refusing to run mm_seed0_post.sh: runs_mm/mm_${req_v}_s0/post_done missing"
+  fi
+done
 
 if [ ! -f logs/mm_seed0_post.done ]; then
   check_health_or_halt "step2_seed0_post"

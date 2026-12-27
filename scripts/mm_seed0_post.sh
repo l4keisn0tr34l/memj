@@ -15,6 +15,7 @@ JUDGE=$($PY -c "import json; print(json.load(open('runs_mm/judge_selected.json')
 
 # 0. Backfill test_eval for mm_A_s0 and mm_B_s0 if missing balanced-accuracy / retrieval metrics
 for v in A B; do
+  [ -f logs/OVERNIGHT_HALT ] && echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] HALT: logs/OVERNIGHT_HALT present" && exit 1
   jf="results/mm_test/mm_${v}_s0.json"
   need=$($PY -c "import json, os; p='$jf'; print(int((not os.path.exists(p)) or ('wall_rec_all_h1_100' not in json.load(open(p)).get('freerun', {}).get('all', {}))))")
   if [ "$need" = "1" ] && [ -f "runs_mm/mm_${v}_s0/ckpt_final.pt" ]; then
@@ -25,6 +26,7 @@ for v in A B; do
 done
 
 # 1. Geom seed 0 (skip if already done)
+[ -f logs/OVERNIGHT_HALT ] && exit 1
 if [ ! -f runs_mm/mm_Geom_s0/train_done.json ]; then
   echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] start mm_Geom_s0" | tee -a logs/mm_seed0_post.log
   $PY -m pilot_mm.train --variant Geom --seed 0 --steps 50000 --lm 0 --out runs_mm >> logs/runs_mm/mm_Geom_s0.log 2>&1
@@ -37,6 +39,7 @@ fi
 
 # 2. Official MapProbe on all 9 Seed-0 checkpoints
 for v in A B D Geom Bc Bh E C G; do
+  [ -f logs/OVERNIGHT_HALT ] && exit 1
   r="runs_mm/mm_${v}_s0"
   out="results/mm_mapprobe/mm_${v}_s0.json"
   if [ -f "$r/ckpt_final.pt" ] && [ ! -f "$out" ]; then

@@ -128,6 +128,10 @@ def main():
                     d = json.loads(ln)
                 except Exception:
                     continue
+                if "val" in d and isinstance(d["val"], dict):
+                    for vk, vv in d["val"].items():
+                        if vv is None or not math.isfinite(float(vv)):
+                            failures.append(f"NON_FINITE_VAL_LOSS ({active_dir} step={d.get('step')} {vk}={vv})")
                 if "step" in d and "loss" in d:
                     last_step = int(d["step"])
                     last_loss = d["loss"]

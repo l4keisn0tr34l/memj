@@ -55,6 +55,10 @@ def main():
             post(f"mm_{v}_s{s}")
     while pending or running:
         while pending and len(running) < a.parallel:
+            if os.path.exists("logs/OVERNIGHT_HALT"):
+                print(f"[{time.strftime('%H:%M:%S')}] HALTED: logs/OVERNIGHT_HALT present (no new jobs started)", flush=True)
+                pending.clear()
+                break
             v, s = pending[0]
             if s > a.max_seed and not (a.allow_multi_seed and os.path.exists("logs/ALLOW_MM_SEEDS_1_2")):
                 print(f"[{time.strftime('%H:%M:%S')}] HALTED before mm_{v}_s{s}: seed > {a.max_seed} requires explicit user approval (logs/ALLOW_MM_SEEDS_1_2)", flush=True)
