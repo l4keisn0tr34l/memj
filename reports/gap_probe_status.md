@@ -39,3 +39,8 @@ Note in the status report that the halted wrapper writes COMPLETED_STOPPED to ST
 - Approval verified from `origin/next-steps` (`d55f8114b823dd34d4c4e889da7abc03d6ee9f77`): `VALID: both sha256 match (4c31a6f920b0..., 42d408e49de6...)`
 - Created `/home/aarnav/attjep/logs/OVERNIGHT_HALT`
 - Launched `scripts/mm_gap_probe.sh` in background: PID `220207` (alive: `yes`), log: `/home/aarnav/attjep-next/logs/mm_gap_probe.log`
+
+## Watchdog: Approved & Active (2026-12-28 05:17:37 IST / 2026-12-27T23:47:37Z)
+
+- Verified `origin/next-steps:approvals/watchdog.approved` (`b5134a0`): `VALID: sha256 match (c9dc75b095b8...)`.
+- Mode transitioned from `REPORT_ONLY` to `ACTIVE` (passive while `mm_gap_probe.sh` is alive; max 2 relaunches).
