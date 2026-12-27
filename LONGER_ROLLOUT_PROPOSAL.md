@@ -89,11 +89,11 @@ As an **internal scientific ablation**, `Bc` and `Bh` answered a precise questio
 However, as an **external paper claim**, calling `Bc`/`Bh` "pose-free retrieval" creates an immediate reviewer objection:
 > *"If exact ground-truth `(x, y, θ)` is already available at every test step for `X_t` and `mtok_j`, why not pass it to the picker—especially since a zero-parameter causal frustum heuristic (`Geom`) gets `77.4%` joint coverage from that same `(x, y, θ)` without suffering `z-hat` query drift? Conversely, if pose is NOT available at test time, `X_t` and `mtok_j` cannot receive ground-truth pose either."*
 
-### Three clean framing options to choose between after Seed 0 + `Geom` + `MapProbe` finish
+### Framing options to decide between after Seed 0 + `Geom` + `MapProbe` finish (`F1` vs. `F3` only)
 1. **Option F1 — Truly Pose-Free Visual World Model (Strongest ICML / ICLR-Workshop alignment):**
    - Remove `agent_pos, agent_dir` from the **entire** world model (`X_t`, `mtok_j`, and `qnet/knet` — observations + actions only, matching published Memory Maze / Dreamer / S4WM protocols!), keeping ground-truth pose strictly inside the frozen evaluation `Judge` and `MapProbe`.
    - Test `A_nopose`, `E-real_nopose`, `Bc_full_nopose`, `Bh_full_nopose` (+ `L = 32` / self-distillation), with `B` and `D` retained as privileged-pose upper references.
-2. **Option F2 — Noisy / Action-Integrated Odometry (Strongest IROS / Robotics alignment):**
-   - Replace ground-truth global pose with action-integrated dead-reckoning (which accumulates realistic drift over 500–1,000 steps). Under odometry drift, pure geometric lookup (`Geom`) and pose-indexed retrieval (`B`) fail on long loop closures, creating a natural, realistic regime where **visual content retrieval (`Bc`/`Bh`) re-anchors drifted odometry**.
-3. **Option F3 — Privileged-Pose Training → Pose-Free Deployment:**
-   - Use ground-truth pose (or `D`/`Geom`/`xattn` teacher) *only during training* to distill a content scorer + pose-free predictor that runs from `(images, actions)` alone at test time (obeying the rule that simulator map/visibility labels are never used if distilling from pose-only `Geom`/`xattn`).
+2. **Option F3 — Privileged-Pose Training → Pose-Free Deployment:**
+   - Use ground-truth pose (or `Geom`/`xattn` teacher) *only during training* to distill a content scorer + pose-free predictor that runs from `(images, actions)` alone at test time (obeying the rule that simulator map/visibility labels are never used).
+
+*(**Option F2 — Noisy / Action-Integrated Odometry:** **PARKED** — explicitly NOT part of the methodology; excluded so the project stays focused on world-model memory rather than odometry/SLAM correction.)*

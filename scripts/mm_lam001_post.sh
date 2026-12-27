@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Labelled lambda = 0.01 Seed-0 experiment (approved 26 Dec 2026):
 #   Queued AFTER scripts/mm_seed0_post.sh (Geom s0 + Seed-0 official MapProbes) and BEFORE Seeds 1-2.
-#   1. Train A, B, Bc (and conditionally Bh via VARIANTS="A B Bc Bh") Seed 0 at --lm 0.01 into runs_mm_lam001/.
+#   1. Train A, B, Bh (default VARIANTS="A B Bh"; Bc dropped 27 Dec) Seed 0 at --lm 0.01 into runs_mm_lam001/.
 #      - A s0 seamlessly resumes from step 10,000 by copying runs_mm_sweep/lam0.01/mm_A_s0 (leaves sweep untouched).
 #   2. Evaluate BOTH lambda = 0 (runs_mm/) and lambda = 0.01 (runs_mm_lam001/) strictly on the 500 VALIDATION
 #      trajectories (pilot_mm.val_eval + scripts/mm_picker_tf_vs_fr.py --split val) for the validation-only decision.
@@ -20,7 +20,7 @@ export MPLCONFIGDIR=/tmp/mpl
 export PYTHONPATH=/home/aarnav/attjep
 JUDGE=$($PY -c "import json; print(json.load(open('runs_mm/judge_selected.json'))['path'])")
 
-VARIANTS="${VARIANTS:-A B Bc Bh}"
+VARIANTS="${VARIANTS:-A B Bh}"
 mkdir -p logs/runs_mm_lam001 runs_mm_lam001 results/mm_val results/mm_test_lam001 \
          results/mm_picker_diag_val results/mm_picker_diag_lam001 \
          figures/mm_picker_diag_val figures/mm_picker_diag_lam001

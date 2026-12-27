@@ -51,7 +51,7 @@ Every hypothesis below is grounded in verified diagnostic measurements and speci
 - **8 GB-feasible design:** Iso-decoded-frame budget (`nR = 2, L = 32` → identical `1,536` decoded frames/step, `50%` of rollout steps strictly beyond `W = 16`, `~5.6–5.9 GiB` peak VRAM, `+12–18%` step time).
 
 ### Open Post-Seed-0 Framing Decision — The "Pose-Free Claim" Issue
-- Documented in [LONGER_ROLLOUT_PROPOSAL.md](file:///home/aarnav/attjep/LONGER_ROLLOUT_PROPOSAL.md#L97-L125): `Bc` and `Bh` currently omit pose only from `qnet/knet` while still feeding ground-truth `(agent_pos, agent_dir)` into window tokens `X` and memory tokens `mtok`. After Seed 0 + `Geom` + `MapProbe`, choose explicitly between **(F1) Truly pose-free visual world model** (no pose in `X`, `mtok`, or scorer), **(F2) Drifting/action-integrated odometry** (where `Geom`/`B` drift and content retrieval re-anchors), or **(F3) Privileged-pose training → pose-free deployment**.
+- Documented in [LONGER_ROLLOUT_PROPOSAL.md](file:///home/aarnav/attjep/LONGER_ROLLOUT_PROPOSAL.md#L92-L99): `Bc` and `Bh` currently omit pose only from `qnet/knet` while still feeding ground-truth `(agent_pos, agent_dir)` into window tokens `X` and memory tokens `mtok`. After Seed 0 + `Geom` + `MapProbe`, choose explicitly between **(F1) Truly pose-free visual world model** (no pose in `X`, `mtok`, or scorer) and **(F3) Privileged-pose training → pose-free deployment** only. *(Option F2 is **PARKED** and not part of the methodology.)*
 
 ---
 

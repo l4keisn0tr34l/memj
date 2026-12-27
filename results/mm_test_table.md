@@ -64,5 +64,5 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 | B learned (pose) | 56.7% / 6 | 32.1% / 25 | 56.9% → 20.6% | 25.1% / 34 | 12.0% / 80 | 9.8% |
 | B without pose | 45.1% / 11 | 19.1% / 55 | 48.0% → 9.8% | 16.8% / 59 | 5.5% / 164 | 0.9% |
 | Bh soft-to-hard | 62.7% / 4 | 22.9% / 58 | 62.7% → 8.8% | 29.7% / 26 | 8.6% / 152 | 51.5% |
-| Bh soft-to-hard (real-only) | 64.0% / 4 | 27.7% / 39 | 62.7% → 12.7% | 30.6% / 24 | 10.4% / 117 | 0.0% |
+| Bh soft-to-hard (real-only) | 62.7% / 4 | 27.7% / 39 | 62.7% → 12.7% | 29.7% / 26 | 10.4% / 117 | 0.0% |
 | *exact random chance (hypergeometric, mean 11.5 ties)* | 14.2% / E=119 | 14.2% / E=119 | — | 1.85% / — | 1.85% / — | — |

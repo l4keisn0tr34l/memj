@@ -260,6 +260,18 @@ def test_val_eval_latent_geometry_and_lam001_decision():
     dec_mse = evaluate_val_decision(val0, dict(val1, B={"freerun": fr1, "onestep": os_bad, "latent_geometry": g}), rk0, rk1)
     assert dec_mse["onestep_mse_5pct_ok"] is False and dec_mse["lam001_beats_lam0_on_val"] is False
 
+    # Missing one-step MSE must FAIL (not silently pass)
+    dec_miss_mse = evaluate_val_decision(val0, dict(val1, B={"freerun": fr1, "latent_geometry": g}), rk0, rk1)
+    assert dec_miss_mse["onestep_mse_5pct_ok"] is False and dec_miss_mse["lam001_beats_lam0_on_val"] is False
+
+    # A + B + Bh (without Bc) must satisfy all_required_present and pass cleanly
+    val0_bh = {"A": val0["A"], "B": val0["B"], "Bh": val0["Bc"]}
+    val1_bh = {"A": val1["A"], "B": val1["B"], "Bh": val1["B"]}
+    rk0_bh = {"B": rk0["B"], "Bh": rk0["Bc"]}
+    rk1_bh = {"B": rk1["B"], "Bh": rk1["Bc"]}
+    dec_bh = evaluate_val_decision(val0_bh, val1_bh, rk0_bh, rk1_bh)
+    assert dec_bh["all_required_present"] is True and dec_bh["lam001_beats_lam0_on_val"] is True
+
     # Negative cos_margin gain (anisotropy inflation eating raw FR cos) must veto
     g_aniso = dict(g, cos_z_different_frames=g["cos_z_different_frames"] + 0.30)
     dec_cm = evaluate_val_decision(val0, dict(val1, B={"freerun": fr1, "onestep": os1, "latent_geometry": g_aniso}), rk0, rk1)

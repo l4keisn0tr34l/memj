@@ -83,7 +83,7 @@ def evaluate_val_decision(val0: dict, val1: dict, rk0: dict, rk1: dict):
         os0, os1 = val0[v].get("onestep", {}), val1[v].get("onestep", {})
         os_mse0 = os0.get("imgmse_zhat")
         os_mse1 = os1.get("imgmse_zhat")
-        mse_5pct_ok = True if (os_mse0 is None or os_mse1 is None) else (os_mse1 <= 1.05 * os_mse0)
+        mse_5pct_ok = False if (os_mse0 is None or os_mse1 is None) else (os_mse1 <= 1.05 * os_mse0)
         d_raw = (fr1["tile_all_h1_100"] - fr0["tile_all_h1_100"]) * 100.0
         d_bal = (_bal(fr1) - _bal(fr0)) * 100.0
         d_wrec = (fr1.get("wall_rec_all_h1_100", float("nan")) - fr0.get("wall_rec_all_h1_100", float("nan"))) * 100.0
@@ -179,7 +179,7 @@ def evaluate_val_decision(val0: dict, val1: dict, rk0: dict, rk1: dict):
         }
 
     any_picker_pass = any(p["passes"] for p in picker_gains.values())
-    all_required = all(v in checks for v in ("A", "B", "Bc"))
+    all_required = ("A" in checks) and ("B" in checks) and (("Bh" in checks) or ("Bc" in checks))
     lam001_wins = all_required and collapse_ok and onestep_mse_ok and a_ok and no_picker_reg and any_picker_pass
     return {
         "all_required_present": all_required,

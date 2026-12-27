@@ -92,10 +92,13 @@ def main():
     chance_sum_h = {k: np.zeros(HORIZON, dtype=np.float64) for k in chance_keys}
     chance_cnt_h = np.zeros(HORIZON, dtype=np.int64)
 
-    # Misses (d_rank > 8) top-1 real vs imagined counters per horizon h_idx = 0..99
+    # Misses (single d_best r_fr > 8 AND tie-aware r_fr_tied > 8) top-1 real vs imagined counters
     miss_tot_h = np.zeros(HORIZON, dtype=np.int64)
     miss_top1_real_h = np.zeros(HORIZON, dtype=np.int64)
     miss_top1_imag_h = np.zeros(HORIZON, dtype=np.int64)
+    tmiss_tot_h = np.zeros(HORIZON, dtype=np.int64)
+    tmiss_top1_real_h = np.zeros(HORIZON, dtype=np.int64)
+    tmiss_top1_imag_h = np.zeros(HORIZON, dtype=np.int64)
     # Also all steps top-1 real vs imagined
     all_tot_h = np.zeros(HORIZON, dtype=np.int64)
     all_top1_real_h = np.zeros(HORIZON, dtype=np.int64)
@@ -144,34 +147,38 @@ def main():
                             b_i = int(rows[r_idx])
                             t0_val = int(t0[r_idx])
                             s_val = int(s[r_idx])
-                            jmax = min(s_val - 1 - W, t0_val - 1) if args.real_only else (s_val - 1 - W)
-                            if jmax < 0:
+                            jmax_tf = s_val - 1 - W
+                            jmax_fr = min(jmax_tf, t0_val - 1) if args.real_only else jmax_tf
+                            if jmax_fr < 0:
                                 continue
-                            N = jmax + 1
+                            N_tf = jmax_tf + 1
+                            N_fr = jmax_fr + 1
                             vis_ep = vis_np[b_i]
                             seen_m = vis_ep[s_val] & (age_np[r_idx, i] > 0)
                             if not seen_m.any():
                                 continue
 
-                            cov = (vis_ep[:N] & seen_m[None, :]).sum(axis=1)
-                            n_real = min(N, t0_val)
-                            rc = cov[:n_real]
+                            cov_tf = (vis_ep[:N_tf] & seen_m[None, :]).sum(axis=1)
+                            n_real = min(N_fr, t0_val)
+                            rc = cov_tf[:n_real]
                             if len(rc) == 0 or rc.max() == 0:
                                 continue
                             mx_cov = int(rc.max())
                             ties = np.nonzero(rc == mx_cov)[0]
                             m_ties = int(len(ties))
                             d_best = int(ties[-1])
-                            d_best_any = N - 1 - int(np.argmax(cov[::-1]))
+                            d_best_any_tf = N_tf - 1 - int(np.argmax(cov_tf[::-1]))
+                            d_best_any_fr = N_fr - 1 - int(np.argmax(cov_tf[:N_fr][::-1]))
 
-                            sc_fr = sc_fr_all[r_idx, :N]
-                            sc_tf = sc_tf_all[r_idx, :N]
+                            # TF ALWAYS ranks against all causal real candidates 0..s-1-W (never restricted by --real_only)
+                            sc_fr = sc_fr_all[r_idx, :N_fr]
+                            sc_tf = sc_tf_all[r_idx, :N_tf]
                             r_fr = 1 + int((sc_fr > sc_fr[d_best]).sum())
                             r_tf = 1 + int((sc_tf > sc_tf[d_best]).sum())
                             r_fr_tied = 1 + int((sc_fr > float(sc_fr[ties].max())).sum())
                             r_tf_tied = 1 + int((sc_tf > float(sc_tf[ties].max())).sum())
-                            r_tf_any = 1 + int((sc_tf > sc_tf[d_best_any]).sum())
-                            r_fr_any = 1 + int((sc_fr > sc_fr[d_best_any]).sum())
+                            r_tf_any = 1 + int((sc_tf > sc_tf[d_best_any_tf]).sum())
+                            r_fr_any = 1 + int((sc_fr > sc_fr[d_best_any_fr]).sum())
 
                             fr_ranks_h[i].append(r_fr)
                             tf_ranks_h[i].append(r_tf)
@@ -182,10 +189,10 @@ def main():
 
                             chance_cnt_h[i] += 1
                             chance_sum_h["n_ties"][i] += m_ties
-                            chance_sum_h["tied_exp_rank"][i] += (N + 1.0) / (m_ties + 1.0)
+                            chance_sum_h["tied_exp_rank"][i] += (N_fr + 1.0) / (m_ties + 1.0)
                             for k_ in (8, 20, 50):
-                                chance_sum_h[f"single_top{k_}"][i] += random_chance_topk(N, 1, k_)
-                                chance_sum_h[f"tied_top{k_}"][i] += random_chance_topk(N, m_ties, k_)
+                                chance_sum_h[f"single_top{k_}"][i] += random_chance_topk(N_fr, 1, k_)
+                                chance_sum_h[f"tied_top{k_}"][i] += random_chance_topk(N_fr, m_ties, k_)
 
                             top1_j = int(np.argmax(sc_fr))
                             is_real = top1_j < t0_val
@@ -195,6 +202,10 @@ def main():
                                 miss_tot_h[i] += 1
                                 miss_top1_real_h[i] += int(is_real)
                                 miss_top1_imag_h[i] += int(not is_real)
+                            if r_fr_tied > 8:
+                                tmiss_tot_h[i] += 1
+                                tmiss_top1_real_h[i] += int(is_real)
+                                tmiss_top1_imag_h[i] += int(not is_real)
                             if r_fr > 1:
                                 miss1_tot_h[i] += 1
                                 miss1_top1_imag_h[i] += int(not is_real)
@@ -244,10 +255,10 @@ def main():
             }
 
     # Misses summary overall (h 1..100) and h 17..100 (where imagined candidates exist in j <= s-1-W)
-    def miss_block(sl):
-        mt = int(miss_tot_h[sl].sum())
-        mr = int(miss_top1_real_h[sl].sum())
-        mi = int(miss_top1_imag_h[sl].sum())
+    def miss_block(sl, tot_arr=miss_tot_h, real_arr=miss_top1_real_h, imag_arr=miss_top1_imag_h):
+        mt = int(tot_arr[sl].sum())
+        mr = int(real_arr[sl].sum())
+        mi = int(imag_arr[sl].sum())
         at = int(all_tot_h[sl].sum())
         ar = int(all_top1_real_h[sl].sum())
         return {
@@ -305,6 +316,13 @@ def main():
             "h51_100": miss_block(slice(50, HORIZON)),
             "per_step_miss_top1_real_pct": (miss_top1_real_h / np.maximum(miss_tot_h, 1)).tolist(),
             "per_step_miss_top1_imag_pct": (miss_top1_imag_h / np.maximum(miss_tot_h, 1)).tolist(),
+        },
+        "freerun_tied_miss_top1_origin": {
+            "h1_100": miss_block(slice(0, HORIZON), tmiss_tot_h, tmiss_top1_real_h, tmiss_top1_imag_h),
+            "h17_100_when_imagined_available": miss_block(slice(W, HORIZON), tmiss_tot_h, tmiss_top1_real_h, tmiss_top1_imag_h),
+            "h51_100": miss_block(slice(50, HORIZON), tmiss_tot_h, tmiss_top1_real_h, tmiss_top1_imag_h),
+            "per_step_miss_top1_real_pct": (tmiss_top1_real_h / np.maximum(tmiss_tot_h, 1)).tolist(),
+            "per_step_miss_top1_imag_pct": (tmiss_top1_imag_h / np.maximum(tmiss_tot_h, 1)).tolist(),
         },
     }
 

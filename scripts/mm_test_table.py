@@ -112,6 +112,34 @@ if ro:
                    f"{cell(v, rr('tile_seen_age101_300_h1_100'))} | {cell(v, rr('tile_seen_age301_1000000_h1_100'))} | "
                    f"{cell(v, rr('cos_zhat_z_h1_100'), 1, 3)} | {cell(v, rr('tile_all_h1_100', 'seen'))} | {cell(v, rr('tile_all_h1_100', 'unseen'))} |")
     if "E" in ro:
+        # Seed-0 plain comparison table: E / E-real side-by-side with B, Bc, Bh (normal & real-only)
+        if 0 in R["E"]:
+            er0 = R["E"][0]["freerun_real_only"]["all"]["tile_all_h1_100"]
+            e0 = R["E"][0]["freerun"]["all"]["tile_all_h1_100"]
+            out += ["", "## Seed-0 learned pickers vs. E-real (normal & real-only, free-run h 1-100)", "",
+                    "| variant (seed 0) | normal (%) | Δ vs E-real (pp) | real-only (%) | Δ real-only vs E-real (pp) | beats E-real by > 1 pp? |",
+                    "|---|---:|---:|---:|---:|---|"]
+            out.append(f"| E random | {100*e0:.2f} | {100*(e0-er0):+.2f} | {100*er0:.2f} | +0.00 | baseline |")
+            any_gt1 = []
+            for v in ("B", "Bc", "Bh"):
+                if v not in R or 0 not in R[v]:
+                    continue
+                nv = R[v][0]["freerun"]["all"]["tile_all_h1_100"]
+                dn = 100 * (nv - er0)
+                if "freerun_real_only" in R[v][0]:
+                    rv = R[v][0]["freerun_real_only"]["all"]["tile_all_h1_100"]
+                    dr = 100 * (rv - er0)
+                    r_str, dr_str = f"{100*rv:.2f}", f"{dr:+.2f}"
+                else:
+                    dr, r_str, dr_str = None, "—", "—"
+                best_d = max(dn, dr) if dr is not None else dn
+                if best_d > 1.0:
+                    any_gt1.append(f"{v} ({best_d:+.2f} pp)")
+                out.append(f"| {NAMES[v]} | {100*nv:.2f} | {dn:+.2f} | {r_str} | {dr_str} | {'yes' if best_d > 1.0 else 'no'} |")
+            out.append("")
+            out.append(f"**Seed-0 plain verdict — any learned picker beats E-real ({100*er0:.2f}%) by > 1.0 pp:** "
+                       + (f"YES ({', '.join(any_gt1)})." if any_gt1 else "NO."))
+
         out += ["", "Success bar for the variants without pose (Bc, Bh): beat E-real on free-run accuracy (1-100) in "
                 "every seed by more than the seed spread (std of the per-seed paired differences X - E-real).", ""]
         for x in ("Bc", "Bh"):

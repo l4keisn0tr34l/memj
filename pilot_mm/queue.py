@@ -20,6 +20,9 @@ def main():
     ap.add_argument("--out", default="runs_mm")
     ap.add_argument("--logs", default="logs/runs_mm")
     ap.add_argument("--extra", default="")
+    ap.add_argument("--max_seed", type=int, default=0,
+                    help="hard gate: halt before starting any job with seed > max_seed unless --allow_multi_seed and logs/ALLOW_MM_SEEDS_1_2 exist")
+    ap.add_argument("--allow_multi_seed", action="store_true")
     ap.add_argument("--post", default="", help="command run after each finished job, {run} = its run directory "
                     "(e.g. the test evaluation); one at a time, before the next job starts; one retry")
     a = ap.parse_args()
@@ -52,7 +55,12 @@ def main():
             post(f"mm_{v}_s{s}")
     while pending or running:
         while pending and len(running) < a.parallel:
-            v, s = pending.pop(0)
+            v, s = pending[0]
+            if s > a.max_seed and not (a.allow_multi_seed and os.path.exists("logs/ALLOW_MM_SEEDS_1_2")):
+                print(f"[{time.strftime('%H:%M:%S')}] HALTED before mm_{v}_s{s}: seed > {a.max_seed} requires explicit user approval (logs/ALLOW_MM_SEEDS_1_2)", flush=True)
+                pending.clear()
+                break
+            pending.pop(0)
             name = f"mm_{v}_s{s}"
             cmd = [sys.executable, "-m", "pilot_mm.train", "--variant", v, "--seed", str(s), "--steps", str(a.steps),
                    "--lm", a.lm, "--out", a.out] + a.extra.split()
