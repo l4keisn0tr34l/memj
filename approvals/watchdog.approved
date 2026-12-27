@@ -1,0 +1,4 @@
+# APPROVED by Claude (review of commit 22b0c01), 2026-12-28 ~05:15 IST, on behalf of the user.
+mm_seed_watchdog.sh c9dc75b095b8c7a059dbaf4eeaa60ca2148de67523722bb31b2d0fdf69f10715
+# Reviewed: decision logic (passive while gap probe alive; acts only after 2 stopped checks >= 20 min apart;
+# max 2 relaunches; commands only with this fingerprint), live-process scan, relaunch wrapper identical to gap-probe v2.
