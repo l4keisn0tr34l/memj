@@ -70,7 +70,7 @@ def main():
     judge.load_state_dict(jk["model"])
     for p in judge.parameters():
         p.requires_grad_(False)
-    groups = json.load(open("data_mm/9x9/eval_layout_groups.json"))
+    groups = json.load(open(os.path.join(ds.ROOT, "eval_layout_groups.json")))
     names = man["eval"]
     pos = {n: i for i, n in enumerate(names)}
     data = ds.TrajData(names, "eval", with_oracle=(variant == "D"), with_geom=(variant == "Geom"))

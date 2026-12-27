@@ -52,6 +52,7 @@ from .judge import Judge
 from .models import DM, MMWorldModel
 from .oracle import seen_age_freerun
 from .test_eval import selected_judge_path
+from .val_split import DEFAULT_SPLIT_PATH, make_or_load_val_split
 
 # Strictly causal pre-t0 calibration starts inside [0, 499]: max frame accessed is 380 + 99 = 479 < 500
 PREFIX_TTT_T_CALS = (200, 260, 320, 380)
@@ -853,13 +854,14 @@ def format_pass_table(res: dict[str, Any]) -> str:
     lines = [
         "# Item 1 Zero-Training Pass Results (Official T0S = 500–900, Bh s0–s2 + E Controls)",
         "",
-        f"Seeds: `{res['seeds']}` | Val episodes: `{res['n_val']}` (decision basis ONLY) | "
+        f"Seeds: `{res['seeds']}` | Disjoint Val split (`{res.get('val_split_path', 'inline')}`, sha256 `{str(res.get('val_split_sha256', ''))[:12]}`): "
+        f"**TUNE = `{res['n_tune']}`** (hyperparameter choice ONLY), **VERDICT = `{res['n_verdict']}`** (pass/fail verdict & baselines ONLY) | "
         f"Test episodes: `{res['n_test']}` (reported alongside, NEVER used to choose).",
         "",
     ]
     if "anatomy_val" in res and res["anatomy_val"]:
         lines += [
-            "## (a) Full Validation Anatomy Re-Measure (`Bh` normal, averaged over seeds)",
+            "## (a) VERDICT-Split Anatomy Re-Measure (`Bh` normal, averaged over seeds)",
             "",
             "| Horizon | `||q(z_real)||` | `||q(z_hat)||` | Query norm drop (%) | `||k_real||` / `||k_imag||` | Per-step imag−real logit gap | Burst med gap (frames) | `% med gap ≤ 3` | Unique clusters (gap≥10) |",
             "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -971,9 +973,10 @@ def main():
     ap.add_argument("--runs_root", default="runs_mm")
     ap.add_argument("--data_root", default=ds.ROOT)
     ap.add_argument("--judge", default=None)
-    ap.add_argument("--n_val", type=int, default=None, help="default None = all 500 val trajs for final pass/fail")
-    ap.add_argument("--tune_n_val", type=int, default=None,
-                    help="optional val subset size for hyperparameter grid search (winning config is always re-scored on full n_val)")
+    ap.add_argument("--val_split_json", default=DEFAULT_SPLIT_PATH,
+                    help="frozen disjoint TUNE (100) / VERDICT (400) split JSON (auto-created if absent)")
+    ap.add_argument("--n_tune", type=int, default=None, help="debug/smoke only: cap TUNE trajectories")
+    ap.add_argument("--n_verdict", type=int, default=None, help="debug/smoke only: cap VERDICT trajectories")
     ap.add_argument("--n_test", type=int, default=None, help="default None = all 1000 eval trajs")
     ap.add_argument("--bs_traj", type=int, default=8)
     ap.add_argument("--fast_grid", action="store_true", help="1-point grid for CPU smoke tests only")
@@ -987,16 +990,22 @@ def main():
         torch.set_num_threads(4)
 
     grids = FAST_GRIDS if args.fast_grid else DEFAULT_GRIDS
-    man = ds.load_manifest(os.path.join(args.data_root, "manifest.json"))
-    val_names = man["val"][:args.n_val] if args.n_val else man["val"]
+    man_path = os.path.join(args.data_root, "manifest.json")
+    man = ds.load_manifest(man_path)
+    split = make_or_load_val_split(man_path, args.val_split_json, n_tune=100, seed=42)
+    tune_names = split["tune"][:args.n_tune] if args.n_tune else split["tune"]
+    verdict_names = split["verdict"][:args.n_verdict] if args.n_verdict else split["verdict"]
+    assert not (set(tune_names) & set(verdict_names)), "TUNE and VERDICT must be strictly disjoint!"
     test_names = man["eval"][:args.n_test] if args.n_test else man["eval"]
 
-    val_data = ds.TrajData(val_names, "val", root=args.data_root, with_oracle=False)
-    val_lab = ds.load_labels(val_names, "val", root=args.data_root, keys=("vis", "layout", "targets_pos", "targets_vec"))
+    tune_data = ds.TrajData(tune_names, "val", root=args.data_root, with_oracle=False)
+    tune_lab = ds.load_labels(tune_names, "val", root=args.data_root, keys=("vis", "layout", "targets_pos", "targets_vec"))
+    verdict_data = ds.TrajData(verdict_names, "val", root=args.data_root, with_oracle=False)
+    verdict_lab = ds.load_labels(verdict_names, "val", root=args.data_root, keys=("vis", "layout", "targets_pos", "targets_vec"))
     test_data = ds.TrajData(test_names, "eval", root=args.data_root, with_oracle=False)
     test_lab = ds.load_labels(test_names, "eval", root=args.data_root, keys=("vis", "layout", "targets_pos", "targets_vec"))
-    val_idx = list(range(len(val_names)))
-    tune_idx = val_idx[:args.tune_n_val] if args.tune_n_val else val_idx
+    tune_idx = list(range(len(tune_names)))
+    verdict_idx = list(range(len(verdict_names)))
     test_idx = list(range(len(test_names)))
 
     jpath = args.judge or selected_judge_path()
@@ -1007,13 +1016,12 @@ def main():
 
     val_res, test_res, sel_params, tune_logs = {}, {}, {}, {}
 
-    # 1. Baselines + (a) full-val anatomy
+    # 1. Baselines + controls + (a) anatomy — ALL strictly on VERDICT (400 trajs, zero overlap with TUNE)
     bh_norm_val_raw = {
-        s: evaluate_method(m, judge, val_data, val_lab, val_idx, dev, "baseline", real_only=False, bs_traj=args.bs_traj, collect_anatomy=True)
+        s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "baseline", real_only=False, bs_traj=args.bs_traj, collect_anatomy=True)
         for s, m in models_bh.items()
     }
     val_res["Bh_normal"] = _pool_seeds(bh_norm_val_raw)
-    # Average anatomy across seeds
     anat_avg = {}
     for lo_, hi_ in HBINS:
         hb = f"h{lo_}_{hi_}"
@@ -1027,54 +1035,51 @@ def main():
     )
 
     val_res["Bh_real"] = _pool_seeds({
-        s: evaluate_method(m, judge, val_data, val_lab, val_idx, dev, "baseline", real_only=True, bs_traj=args.bs_traj)
+        s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "baseline", real_only=True, bs_traj=args.bs_traj)
         for s, m in models_bh.items()
     })
     val_res["E_div_real_E"] = _pool_seeds({
-        s: evaluate_method(m, judge, val_data, val_lab, val_idx, dev, "e_div_real", real_only=True, bs_traj=args.bs_traj)
+        s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "e_div_real", real_only=True, bs_traj=args.bs_traj)
         for s, m in models_e.items()
     })
     val_res["E_div_real_Bh"] = _pool_seeds({
-        s: evaluate_method(m, judge, val_data, val_lab, val_idx, dev, "e_div_real", real_only=True, bs_traj=args.bs_traj)
+        s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "e_div_real", real_only=True, bs_traj=args.bs_traj)
         for s, m in models_bh.items()
     })
 
-    # 2. Tune (b) NormBank + Div-MMR (2-stage: tau first, then delta_min/lambda_div) on val ONLY
+    # 2. Tune (b) NormBank + Div-MMR on TUNE (100) ONLY, then score winning config on disjoint VERDICT (400) ONLY
     for lbl, ro in (("NormBank_DivMMR_normal", False), ("NormBank_DivMMR_real", True)):
         tau_grid = [{"tau": t, "delta_min": 0, "lambda_div": 0.0} for t in grids["normbank_tau"]]
-        best_tau_cfg, _, tlog1 = _tune_on_val(models_bh, judge, val_data, val_lab, tune_idx, dev, "normbank_div_mmr", ro, tau_grid, args.bs_traj)
+        best_tau_cfg, _, tlog1 = _tune_on_val(models_bh, judge, tune_data, tune_lab, tune_idx, dev, "normbank_div_mmr", ro, tau_grid, args.bs_traj)
         mmr_grid = [{"tau": best_tau_cfg["tau"], **g} for g in grids["div_mmr"]]
-        best_cfg, best_pool, tlog2 = _tune_on_val(models_bh, judge, val_data, val_lab, tune_idx, dev, "normbank_div_mmr", ro, mmr_grid, args.bs_traj)
-        if len(tune_idx) < len(val_idx):
-            best_pool = _pool_seeds({
-                s: evaluate_method(m, judge, val_data, val_lab, val_idx, dev, "normbank_div_mmr", real_only=ro, params=best_cfg, bs_traj=args.bs_traj)
-                for s, m in models_bh.items()
-            })
-        sel_params[lbl], val_res[lbl], tune_logs[lbl] = best_cfg, best_pool, tlog1 + tlog2
-
-    # 3. Tune (d) Prefix-TTT on val ONLY
-    for lbl, ro in (("Prefix_TTT_normal", False), ("Prefix_TTT_real", True)):
-        best_cfg, best_pool, tlog = _tune_on_val(models_bh, judge, val_data, val_lab, tune_idx, dev, "prefix_ttt", ro, grids["prefix_ttt"], args.bs_traj)
-        if len(tune_idx) < len(val_idx):
-            best_pool = _pool_seeds({
-                s: evaluate_method(m, judge, val_data, val_lab, val_idx, dev, "prefix_ttt", real_only=ro, params=best_cfg, bs_traj=args.bs_traj)
-                for s, m in models_bh.items()
-            })
-        sel_params[lbl], val_res[lbl], tune_logs[lbl] = best_cfg, best_pool, tlog
-
-    # 4. Tune (e) Tape-Bayes on val ONLY
-    best_cfg, best_pool, tlog = _tune_on_val(models_bh, judge, val_data, val_lab, tune_idx, dev, "tape_bayes", True, grids["tape_bayes"], args.bs_traj)
-    if len(tune_idx) < len(val_idx):
-        best_pool = _pool_seeds({
-            s: evaluate_method(m, judge, val_data, val_lab, val_idx, dev, "tape_bayes", real_only=True, params=best_cfg, bs_traj=args.bs_traj)
+        best_cfg, _, tlog2 = _tune_on_val(models_bh, judge, tune_data, tune_lab, tune_idx, dev, "normbank_div_mmr", ro, mmr_grid, args.bs_traj)
+        verdict_pool = _pool_seeds({
+            s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "normbank_div_mmr", real_only=ro, params=best_cfg, bs_traj=args.bs_traj)
             for s, m in models_bh.items()
         })
-    sel_params["Tape_Bayes"], val_res["Tape_Bayes"], tune_logs["Tape_Bayes"] = best_cfg, best_pool, tlog
+        sel_params[lbl], val_res[lbl], tune_logs[lbl] = best_cfg, verdict_pool, tlog1 + tlog2
 
-    # 5. Evaluate locked validation pass mark (NEVER uses test)
+    # 3. Tune (d) Prefix-TTT on TUNE (100) ONLY, then score winning config on disjoint VERDICT (400) ONLY
+    for lbl, ro in (("Prefix_TTT_normal", False), ("Prefix_TTT_real", True)):
+        best_cfg, _, tlog = _tune_on_val(models_bh, judge, tune_data, tune_lab, tune_idx, dev, "prefix_ttt", ro, grids["prefix_ttt"], args.bs_traj)
+        verdict_pool = _pool_seeds({
+            s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "prefix_ttt", real_only=ro, params=best_cfg, bs_traj=args.bs_traj)
+            for s, m in models_bh.items()
+        })
+        sel_params[lbl], val_res[lbl], tune_logs[lbl] = best_cfg, verdict_pool, tlog
+
+    # 4. Tune (e) Tape-Bayes on TUNE (100) ONLY, then score winning config on disjoint VERDICT (400) ONLY
+    best_cfg, _, tlog = _tune_on_val(models_bh, judge, tune_data, tune_lab, tune_idx, dev, "tape_bayes", True, grids["tape_bayes"], args.bs_traj)
+    verdict_pool = _pool_seeds({
+        s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "tape_bayes", real_only=True, params=best_cfg, bs_traj=args.bs_traj)
+        for s, m in models_bh.items()
+    })
+    sel_params["Tape_Bayes"], val_res["Tape_Bayes"], tune_logs["Tape_Bayes"] = best_cfg, verdict_pool, tlog
+
+    # 5. Evaluate locked validation pass mark strictly on VERDICT (400) — NEVER uses TUNE or TEST
     verdicts = evaluate_pass_mark(val_res)
 
-    # 6. Evaluate winning validation configs ONCE on test (reporting alongside only)
+    # 6. Evaluate winning TUNE configs ONCE on TEST (1,000) — reporting alongside ONLY
     test_specs = [
         ("Bh_normal", models_bh, "baseline", False, {}),
         ("Bh_real", models_bh, "baseline", True, {}),
@@ -1097,8 +1102,13 @@ def main():
         "judge": jinfo,
         "t0s": list(T0S),
         "horizon": HORIZON,
-        "n_val": len(val_names),
+        "val_split_path": args.val_split_json,
+        "val_split_sha256": split["split_sha256"],
+        "n_tune": len(tune_names),
+        "n_verdict": len(verdict_names),
         "n_test": len(test_names),
+        "bh_verdict_bal_h1_100_sd_ddof1": val_res["Bh_normal"]["std_ddof1"]["bal_all_h1_100"],
+        "bh_real_verdict_bal_h1_100_sd_ddof1": val_res["Bh_real"]["std_ddof1"]["bal_all_h1_100"],
         "anatomy_val": anat_avg,
         "selected_params": sel_params,
         "tune_logs": tune_logs,

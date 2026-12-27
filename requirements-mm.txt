@@ -1,0 +1,10 @@
+# Portable pinned non-PyTorch/CUDA requirements for Memory Maze (pilot_mm) on remote GPUs.
+# PyTorch is installed separately by scripts/remote_setup.sh using a CUDA wheel matching the host driver.
+# Exact local RTX 3060 Ti freeze (incl. torch==2.11.0+cu128) is recorded in requirements-lock-local.txt.
+numpy==2.5.5
+matplotlib==3.11.2
+pillow==13.0.0
+pytest==9.2.0
+PyYAML==6.0.5
+tqdm==4.70.2
+gdown>=5.2.0

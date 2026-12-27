@@ -31,6 +31,7 @@ from .judge import Judge
 from .models import MMWorldModel
 from .test_eval import REAL_ONLY_RUNS, selected_judge_path
 from .train import collapse_stats
+from .val_split import DEFAULT_SPLIT_PATH, make_or_load_val_split
 
 
 @torch.no_grad()
@@ -77,9 +78,13 @@ def evaluate_val_run(
     n: int | None = None,
     onestep_n: int = 100,
     dev_str: str = "cuda",
+    data_root: str = ds.ROOT,
+    val_split_json: str = DEFAULT_SPLIT_PATH,
+    subset: str = "all",
 ):
     dev = torch.device(dev_str)
-    man = ds.load_manifest()
+    man_path = os.path.join(data_root, "manifest.json")
+    man = ds.load_manifest(man_path)
     name = os.path.basename(run_dir.rstrip("/"))
     ck = torch.load(os.path.join(run_dir, "ckpt_final.pt"), map_location=dev, weights_only=False)
     assert ck.get("manifest") in (None, man["sha256"])
@@ -87,7 +92,7 @@ def evaluate_val_run(
     meta = json.load(open(meta_p)) if os.path.exists(meta_p) else {}
     variant = ck.get("variant") or name.split("_")[1]
     lm = float(meta.get("lm", ck.get("lm", 0.0)))
-    stem = tag or f"{name}_lam{lm:g}"
+    stem = tag or f"{name}_lam{lm:g}" + (f"_{subset}" if subset != "all" else "")
 
     m = MMWorldModel(variant, lm=lm).to(dev)
     m.load_state_dict(ck["model"])
@@ -101,9 +106,16 @@ def evaluate_val_run(
     for p in judge.parameters():
         p.requires_grad_(False)
 
-    names = man["val"][:n] if n else man["val"]
-    data = ds.TrajData(names, "val", with_oracle=(variant == "D"), with_geom=(variant == "Geom"))
-    lab = ds.load_labels(names, "val", keys=("vis", "layout", "targets_pos", "targets_vec"))
+    if subset == "all":
+        names = man["val"]
+    elif subset in ("tune", "verdict"):
+        sp = make_or_load_val_split(man_path, val_split_json, n_tune=100, seed=42)
+        names = sp[subset]
+    else:
+        raise ValueError(f"Unknown val subset: {subset}")
+    names = names[:n] if n else names
+    data = ds.TrajData(names, "val", root=data_root, with_oracle=(variant == "D"), with_geom=(variant == "Geom"))
+    lab = ds.load_labels(names, "val", root=data_root, keys=("vis", "layout", "targets_pos", "targets_vec"))
     idx = list(range(len(names)))
 
     t0 = time.time()
@@ -117,7 +129,7 @@ def evaluate_val_run(
         "run_dir": run_dir,
         "variant": variant,
         "lm": lm,
-        "split": "val",
+        "split": f"val_{subset}" if subset != "all" else "val",
         "n_episodes": len(names),
         "n_onestep_episodes": min(onestep_n, len(idx)),
         "judge": {"path": jpath, "steps": jk["steps"]},
@@ -148,8 +160,11 @@ def main():
     ap.add_argument("--n", type=int, default=None, help="debug/test only: first n val episodes")
     ap.add_argument("--onestep_n", type=int, default=100)
     ap.add_argument("--dev", default="cuda")
+    ap.add_argument("--data_root", default=ds.ROOT)
+    ap.add_argument("--val_split_json", default=DEFAULT_SPLIT_PATH)
+    ap.add_argument("--subset", choices=("all", "tune", "verdict"), default="all")
     a = ap.parse_args()
-    evaluate_val_run(a.run, a.judge, a.out, a.tag, a.n, a.onestep_n, a.dev)
+    evaluate_val_run(a.run, a.judge, a.out, a.tag, a.n, a.onestep_n, a.dev, a.data_root, a.val_split_json, a.subset)
 
 
 if __name__ == "__main__":

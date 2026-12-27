@@ -13,6 +13,7 @@ PY="${PY:-/home/aarnav/attjep/.venv/bin/python}"
 RUNS_ROOT="${RUNS_ROOT:-runs_mm}"
 DATA_ROOT="${DATA_ROOT:-data_mm/9x9}"
 OUT_DIR="${OUT_DIR:-results/mm_item1}"
+VAL_SPLIT_JSON="${VAL_SPLIT_JSON:-configs/mm_val_tune_verdict_split.json}"
 
 if [ "${1:-}" = "--dry-run" ]; then
   echo "=== DRY RUN: scripts/run_item1_eval.sh ==="
@@ -22,7 +23,8 @@ if [ "${1:-}" = "--dry-run" ]; then
       echo "  - $p: $([ -f "$p" ] && echo PRESENT || echo MISSING)"
     done
   done
-  echo "Would run: $PY -m pilot_mm.item1_eval --seeds 0 1 2 --runs_root $RUNS_ROOT --data_root $DATA_ROOT --dev cuda --out_dir $OUT_DIR"
+  echo "  - $VAL_SPLIT_JSON: $([ -f "$VAL_SPLIT_JSON" ] && echo PRESENT || echo 'WILL AUTO-GENERATE')"
+  echo "Would run: $PY -m pilot_mm.item1_eval --seeds 0 1 2 --runs_root $RUNS_ROOT --data_root $DATA_ROOT --val_split_json $VAL_SPLIT_JSON --dev cuda --out_dir $OUT_DIR"
   exit 0
 fi
 
@@ -43,5 +45,6 @@ $PY -m pilot_mm.item1_eval \
   --seeds 0 1 2 \
   --runs_root "$RUNS_ROOT" \
   --data_root "$DATA_ROOT" \
+  --val_split_json "$VAL_SPLIT_JSON" \
   --dev cuda \
   --out_dir "$OUT_DIR" 2>&1 | tee logs/mm_item1_eval.log

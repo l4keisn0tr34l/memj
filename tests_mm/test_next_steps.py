@@ -294,3 +294,90 @@ def test_item1_methods_causality_and_pass_mark():
     assert v["PassMethod"]["PASS"] is True
     assert v["FailEdiv"]["PASS"] is False and v["FailEdiv"]["stronger_e_div_real"] == "E_div_real_Bh"
     assert v["FailHit"]["PASS"] is False
+
+
+def test_val_tune_verdict_split_strictly_disjoint():
+    """Selection-bias fix: TUNE (100) and VERDICT (400) never overlap, partition man['val'], and match manifest."""
+    import json, os, tempfile
+    from pilot_mm.val_split import DEFAULT_SPLIT_PATH, make_or_load_val_split, verify_val_split
+    from pilot_mm import dataset as ds
+
+    man = ds.load_manifest()
+    # 1. Verify frozen committed split file against real manifest.json
+    assert os.path.exists(DEFAULT_SPLIT_PATH), f"missing frozen split file {DEFAULT_SPLIT_PATH}"
+    sp = make_or_load_val_split(ds.MANIFEST, DEFAULT_SPLIT_PATH, n_tune=100, seed=42)
+    assert sp["n_tune"] == 100 and sp["n_verdict"] == 400
+    assert len(sp["tune"]) == 100 and len(sp["verdict"]) == 400
+    assert len(set(sp["tune"]) & set(sp["verdict"])) == 0
+    assert (set(sp["tune"]) | set(sp["verdict"])) == set(man["val"])
+    assert len(set(sp["tune"]) & set(man["eval"])) == 0
+    assert len(set(sp["verdict"]) & set(man["eval"])) == 0
+
+    # 2. Verify determinism and overlap rejection
+    with tempfile.TemporaryDirectory() as td:
+        p2 = os.path.join(td, "split2.json")
+        sp2 = make_or_load_val_split(ds.MANIFEST, p2, n_tune=100, seed=42)
+        assert sp2 == sp
+        bad = dict(sp, tune=sp["tune"] + [sp["verdict"][0]])
+        try:
+            verify_val_split(bad, man)
+            assert False, "verify_val_split must reject overlapping sets"
+        except AssertionError:
+            pass
+
+
+def test_chunk_table_bypass_on_large_gpu():
+    """8 GB chunk table is bypassed on >= 24 GiB GPUs (starts at chunks=1) and preserved on 8 GiB GPUs."""
+    from pilot_mm.train import bh_chunks, load_chunk_table
+
+    t_big = load_chunk_table(vram_gib=48.0)
+    assert t_big == {1: 10 ** 9}
+    assert bh_chunks(1001, t_big) == 1
+    # Dynamic OOM floor still works even when 8 GB table is bypassed
+    assert bh_chunks(1001, t_big, floor={2: 500}) == 2
+
+    t_small = load_chunk_table(path="/nonexistent/path.json", vram_gib=8.0)
+    assert bh_chunks(1001, t_small) == 4
+    assert bh_chunks(8, t_small) == 1
+
+
+def test_step1_lambda_selection_rule():
+    """Locked GPU-B lambda rule: max(0.5 pp, 2*SD) + no-collapse + cos_margin_gain on VERDICT split."""
+    import importlib.util, os
+    spec = importlib.util.spec_from_file_location(
+        "mm_select_step1_lambda",
+        os.path.join(os.path.dirname(__file__), "..", "scripts", "mm_select_step1_lambda.py"),
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    def _mk(bal_pct, z_std=1.0, rank=100.0, fr_cos=0.40, diff_cos=0.10, split="val_verdict"):
+        b = bal_pct / 100.0
+        return {
+            "split": split,
+            "freerun": {"wall_rec_all_h1_100": b, "free_rec_all_h1_100": b, "cos_zhat_z_h1_100": fr_cos},
+            "latent_geometry": {"z_std_per_dim": z_std, "z_effective_rank": rank, "cos_z_different_frames": diff_cos},
+        }
+
+    # Case 1: SD = 0.20 pp -> threshold = max(0.5, 0.4) = 0.5 pp; +0.6 pp + no collapse + margin up -> 0.01
+    d1 = mod.select_step1_lambda(_mk(75.0), _mk(75.6, fr_cos=0.45), bh_val_bal_sd_pp=0.20)
+    assert d1["selected_lambda"] == 0.01 and abs(d1["required_threshold_pp"] - 0.5) < 1e-9
+
+    # Case 2: SD = 0.40 pp -> threshold = max(0.5, 0.8) = 0.8 pp; +0.6 pp fails threshold -> 0.0
+    d2 = mod.select_step1_lambda(_mk(75.0), _mk(75.6, fr_cos=0.45), bh_val_bal_sd_pp=0.40)
+    assert d2["selected_lambda"] == 0.0 and abs(d2["required_threshold_pp"] - 0.8) < 1e-9
+
+    # Case 3: +1.2 pp gain, but z_effective_rank collapses below 0.5x -> 0.0
+    d3 = mod.select_step1_lambda(_mk(75.0), _mk(76.2, rank=40.0, fr_cos=0.50), bh_val_bal_sd_pp=0.20)
+    assert d3["selected_lambda"] == 0.0 and d3["no_collapse_ok"] is False
+
+    # Case 4: +1.2 pp gain, no collapse, but cos_margin does not improve (raw cos up, diff cos up more) -> 0.0
+    d4 = mod.select_step1_lambda(_mk(75.0, fr_cos=0.40, diff_cos=0.10), _mk(76.2, fr_cos=0.50, diff_cos=0.25), bh_val_bal_sd_pp=0.20)
+    assert d4["selected_lambda"] == 0.0 and d4["cos_margin_ok"] is False
+
+    # Case 5: Reject non-verdict split
+    try:
+        mod.select_step1_lambda(_mk(75.0, split="val"), _mk(76.2, fr_cos=0.45, split="val"), bh_val_bal_sd_pp=0.20)
+        assert False, "must reject non-verdict split"
+    except AssertionError:
+        pass

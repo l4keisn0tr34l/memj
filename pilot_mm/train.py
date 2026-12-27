@@ -203,12 +203,13 @@ def main(argv=None):
         print(f"{name}: training already done")
         return
     if args.variant == "Bh" and not os.path.exists(CHUNK_TABLE) and args.stop_at is None:
-        # the chunk table could not be measured before the main runs (25 Dec: import-order bug, fixed); measure it
-        # now, before this process touches the GPU (the queue runs one job at a time, so the GPU is free)
-        import subprocess
-        import sys
-        rc = subprocess.run([sys.executable, "-m", "pilot_mm.bh_chunks", "--out", CHUNK_TABLE]).returncode
-        print(f"Bh chunk table measured (rc={rc}): {os.path.exists(CHUNK_TABLE)}", flush=True)
+        # Only measure the 8 GB chunk table when total VRAM < 24 GiB (large GPUs run chunks=1 directly)
+        vram_gib = torch.cuda.get_device_properties(0).total_memory / (1024 ** 3) if torch.cuda.is_available() else 0.0
+        if vram_gib < 24.0:
+            import subprocess
+            import sys
+            rc = subprocess.run([sys.executable, "-m", "pilot_mm.bh_chunks", "--out", CHUNK_TABLE]).returncode
+            print(f"Bh chunk table measured (rc={rc}): {os.path.exists(CHUNK_TABLE)}", flush=True)
     dev = torch.device("cuda")
     man = ds.load_manifest(args.manifest)
     logf = open(os.path.join(rdir, "train_log.jsonl"), "a")
@@ -272,7 +273,8 @@ def main(argv=None):
         torch.save(d, path + ".tmp")
         os.replace(path + ".tmp", path)
 
-    chunk_table = load_chunk_table() if args.variant == "Bh" else None
+    vram_gib = torch.cuda.get_device_properties(dev).total_memory / (1024 ** 3) if dev.type == "cuda" else 0.0
+    chunk_table = load_chunk_table(vram_gib=vram_gib) if args.variant == "Bh" else None
     floor_path = os.path.join(rdir, "bh_chunk_floor.json")
     chunk_floor = {int(c): s for c, s in json.load(open(floor_path)).items()} if os.path.exists(floor_path) else {}
     torch.cuda.reset_peak_memory_stats()
@@ -293,10 +295,24 @@ def main(argv=None):
         nch = bh_chunks(model.predictor.k_train, chunk_table, chunk_floor) if args.variant == "Bh" else 1
         opt.zero_grad(set_to_none=True)
         if nch == 1:
-            with torch.autocast("cuda", dtype=torch.bfloat16):
-                loss, logs, H = compute_loss(model, b, rng, R, gen)
-            loss.backward()
-        else:
+            gen_st = gen.get_state() if args.variant == "Bh" else None
+            try:
+                with torch.autocast("cuda", dtype=torch.bfloat16):
+                    loss, logs, H = compute_loss(model, b, rng, R, gen)
+                loss.backward()
+            except (torch.cuda.OutOfMemoryError, RuntimeError) as e:
+                if args.variant != "Bh" or "out of memory" not in str(e).lower():
+                    raise
+                opt.zero_grad(set_to_none=True)
+                torch.cuda.empty_cache()
+                gen.set_state(gen_st)
+                nch = 2
+                kk = model.predictor.k_train or 8
+                chunk_floor[nch] = min(chunk_floor.get(nch, kk), kk)
+                json.dump(chunk_floor, open(floor_path, "w"))
+                rng = np.random.default_rng([args.seed, step, 11])
+                print(f"step {step}: out of memory at chunks=1, escalating to {nch} chunks", flush=True)
+        if nch > 1:
             # Bh only (user, 25 Dec): exact memory fix while the candidate count needs it; same loss and gradients
             while True:
                 try:
@@ -354,9 +370,12 @@ def main(argv=None):
 CHUNK_TABLE = "results/mm_bh_chunks.json"
 
 
-def load_chunk_table(path=CHUNK_TABLE):
-    """{chunks: largest k_train measured to fit} from pilot_mm.bh_chunks (measured on this GPU). Missing file:
-    4 chunks whenever more than k = 8 candidates are kept (the timing test's fit for the widest soft phase)."""
+def load_chunk_table(path=CHUNK_TABLE, vram_gib: float = 0.0, bypass_gib: float = 24.0):
+    """{chunks: largest k_train measured to fit} from pilot_mm.bh_chunks (measured on 8 GB RTX 3060 Ti).
+    On GPUs with >= 24 GiB total VRAM (e.g. 48/80 GB), bypasses the 8 GB table and starts at chunks = 1
+    (keeping the dynamic OOM-retry floor intact if a wide soft phase ever exceeds VRAM)."""
+    if vram_gib >= bypass_gib:
+        return {1: 10 ** 9}
     if os.path.exists(path):
         return {int(c): k for c, k in json.load(open(path))["max_k"].items()}
     return {1: 8, 4: 10 ** 9}
