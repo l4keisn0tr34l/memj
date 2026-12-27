@@ -1,0 +1,7 @@
+# APPROVED by Claude (review of v2, commit 8b68ba6), 2026-12-28 ~05:05 IST, on behalf of the user.
+mm_gap_probe.sh 4c31a6f920b0d94651a44c770635dd31f7c1a4d4ca0167f6ab93b0cb6832a926
+mm_gap_arm_watcher.sh 42d408e49de6df381600cb86204cf52ac82bbe789d2234633dfe084eb94af1bc
+# Review note: v2 fixes both v1 blockers. Relaunch uses the original job list in every path;
+# the abnormal-exit branch now restores and relaunches; a 45-minute wait timeout restores and relaunches;
+# relaunch verification waits 10 minutes. Watcher is byte-identical to v1 (previously reviewed).
+# Residual, accepted: if the wrapper hangs with E s1 un-posted the wait has no timeout (very unlikely: set -e exits first).
