@@ -29,7 +29,7 @@ Five 100-step free-run rollouts per episode (`t0 = 500..900`; 5,000 rollouts tot
 | **Geom-real** (`Geom`, real `< t0` only)* | 87.26 / 83.80 | 83.84 / 79.42 | 82.97 / 78.21 | 82.73 / 77.96 | **83.41 / 78.82** | 83.7 / 83.3 | 0.454 |
 | **D** (Oracle visibility ceiling) | 89.07 / 86.18 | 88.06 / 85.07 | 87.82 / 84.68 | 87.72 / 84.65 | **87.93 / 84.87** | 88.1 / 87.9 | 0.577 |
 | *Baseline: always free* | — | — | — | — | *72.8 / 50.0* | — | — |
-| *Baseline: static tile prior* | *83.18 / 77.58* | *83.07 / 77.47* | *83.23 / 77.67* | *83.13 / 77.52* | ***83.2 / 77.6*** | — | — |
+| *Baseline: global grid-position prior (uses exact pose)* | *83.18 / 77.58* | *83.07 / 77.47* | *83.23 / 77.67* | *83.13 / 77.52* | ***83.2 / 77.6*** | — | — |
 
 *\*`Geom` is a non-learned geometric baseline that uses exact agent position and heading at every step (no maze layout) to select overlapping camera frustums — privileged pose information that the content-only pickers (`Bc`, `Bh`) are not allowed to use in their query/key scorer. Note also that in this initial sweep, pose still enters window and memory tokens (`X`, `mtok`) for all variants; a fully pose-free (`F1`) control is queued for the cluster stage.*
 
@@ -37,7 +37,7 @@ Five 100-step free-run rollouts per episode (`t0 = 500..900`; 5,000 rollouts tot
 
 ## 2. Key Takeaways (Honest Assessment, Seed 0 Only)
 
-1. **Static prior reality check:** On seed 0, **every learned model — including full-history attention `C` (81.29% raw / 76.21% bal) — remains below the static tile prior (83.15% raw / 77.56% bal)**. `Geom-real` (**83.41%** raw) vs. the static prior (**83.15%** raw) is a **tie on one seed** (not a win; +1.26 pp on balanced accuracy); oracle `D` (**87.93% / 84.87%**) is the only model clearly above it.
+1. **Global grid-position prior reality check:** On seed 0, **every learned model — including full-history attention `C` (81.29% raw / 76.21% bal) — remains below the global grid-position prior (uses exact pose, no vision, no memory: 83.15% raw / 77.56% bal)**. `Geom-real` (**83.41%** raw) vs. the global grid-position prior (**83.15%** raw) is a **tie on one seed** (not a win; +1.26 pp on balanced accuracy); oracle `D` (**87.93% / 84.87%**) is the only model clearly above it.
 2. **Full-history `C` beats every learned picker; retrieval quality is the bottleneck:** Full-history attention **`C` (`81.29%` raw / `76.21%` bal) beats `B` (`80.66% / 75.94%`), `B-real` (`80.72% / 75.97%`), `Bh` (`80.60% / 75.70%`), and `Bh-real` (`80.85% / 76.02%`)**. Meanwhile, oracle `D` beats `C` by **+6.64 pp raw / +8.66 pp balanced**, and drift-free `Geom-real` closes **about one third** of the gap from `C` toward `D` (**+2.12 of 6.64 pp raw**; **+2.61 of 8.66 pp balanced**).
 3. **Why the learned content picker stalls — imagination query drift + imagined-key self-attraction (102-rollout tie-aware Top-8 rank diagnostic):**
    - `B` and `Bh` beat `E-real` (`79.28%` raw / `73.16%` bal) by `> 1 pp` on seed 0: **`B` `+1.38 / +1.43` (normal / real-only, raw pp)** and **`Bh` `+1.32 / +1.56` (normal / real-only, raw pp)** (`Bh` balanced `+2.54 / +2.87` normal / real-only pp; single seed, spread not yet known).
