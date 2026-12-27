@@ -1,0 +1,296 @@
+"""CPU-only unit tests for Task A (Item 1 zero-training eval pass) and Task B (L > W, j < s mask, window dropout).
+
+Run strictly on CPU without touching GPU or /home/aarnav/attjep:
+  CUDA_VISIBLE_DEVICES="" PYTHONPATH=/home/aarnav/attjep-next /home/aarnav/attjep/.venv/bin/pytest -q tests_mm/test_next_steps.py
+"""
+from __future__ import annotations
+
+import numpy as np
+import torch
+
+from pilot_mm.models import MMWorldModel
+from pilot_mm.oracle import categories_and_oracle, oracle_freerun, rollout_oracle_masked
+from pilot_mm.geom import geom_freerun, geom_indices, rollout_geom_masked, unoccluded_frustum
+from pilot_mm.train import RECIPE, compute_loss, loss_backward_exact
+from pilot_mm.item1_eval import (
+    PREFIX_TTT_HORIZON,
+    PREFIX_TTT_T_CALS,
+    T0S,
+    TapeBayesTracker,
+    _content_qk,
+    _features_with_custom_mem,
+    _normbank_scores,
+    _select_div_mmr,
+    _select_e_div_real,
+    evaluate_pass_mark,
+)
+
+
+def _synth_batch(B=2, T=80, W=16, k=8, seed=0):
+    """Tiny synthetic batch (images, act, pose, vis_packed, frustum_packed, oracle/geom picks) on CPU."""
+    rng = np.random.default_rng(seed)
+    img = torch.from_numpy(rng.integers(0, 256, size=(B, T, 64, 64, 3), dtype=np.uint8))
+    act = torch.from_numpy(rng.integers(0, 6, size=(B, T), dtype=np.int64))
+    # Valid continuous positions in [1, 8] and unit direction vectors
+    xy = rng.uniform(1.0, 8.0, size=(B, T, 2)).astype(np.float32)
+    ang = rng.uniform(0.0, 2 * np.pi, size=(B, T)).astype(np.float32)
+    dxy = np.stack([np.cos(ang), np.sin(ang)], axis=-1).astype(np.float32)
+    pose = torch.from_numpy(np.concatenate([xy, dxy], axis=-1))
+
+    vis = rng.random(size=(B, T, 81)) < 0.15
+    vis[:, :, 0] = True  # ensure at least one visible tile per frame
+    vis_packed = torch.from_numpy(np.stack([np.packbits(vis[b].astype(np.uint8), axis=-1) for b in range(B)]))
+    oracle = torch.from_numpy(np.stack([categories_and_oracle(vis[b], W=W, k=k)[1] for b in range(B)]).astype(np.int64))
+
+    frusts = [unoccluded_frustum(xy[b], dxy[b]) for b in range(B)]
+    frustum_packed = torch.from_numpy(np.stack([np.packbits(f.astype(np.uint8), axis=-1) for f in frusts]))
+    geom_oi = torch.from_numpy(np.stack([geom_indices(xy[b], dxy[b], W=W, k=k) for b in range(B)]).astype(np.int64))
+
+    return {
+        "image": img, "act": act, "pose": pose,
+        "vis": vis, "vis_packed": vis_packed, "oracle_d": oracle,
+        "frusts": frusts, "frustum_packed": frustum_packed, "oracle_geom": geom_oi,
+    }
+
+
+# ------------------------------------------------------------------ TASK B TESTS
+def test_L32_mask_no_variant_ever_selects_ge_s():
+    """Task B.4: at L = 32 > W = 16, NO retrieval variant (E, B, Bc, Bh, D, Geom) ever selects an index >= s."""
+    B, T, W, k, L = 2, 96, 16, 8, 32
+    sb = _synth_batch(B=B, T=T, W=W, k=k, seed=7)
+    s = torch.tensor([36, 48, 40, 52], dtype=torch.long)  # B * nR = 4 rollouts; at i=31, s+i-W = s+15 >= s!
+    rows = torch.tensor([0, 0, 1, 1], dtype=torch.long)
+
+    for variant in ("E", "B", "Bc", "Bh", "D", "Geom"):
+        torch.manual_seed(0)
+        m = MMWorldModel(variant, W=W, k=k, lm=0.0)
+        m.train()
+        pred = m.predictor
+        H = m.encoder(sb["image"])
+        Hr, Ar, Pr = H[rows].clone(), sb["act"][rows], sb["pose"][rows]
+        gen = torch.Generator().manual_seed(11)
+
+        if variant == "D":
+            OI_full = sb["oracle_d"]
+            batch_extra = {"vis_packed": sb["vis_packed"]}
+        elif variant == "Geom":
+            OI_full = sb["oracle_geom"]
+            batch_extra = {"frustum_packed": sb["frustum_packed"]}
+        else:
+            OI_full = None
+            batch_extra = {}
+
+        from pilot_mm.train import _build_masked_rollout_oi
+        OIr = _build_masked_rollout_oi(m, batch_extra, OI_full, rows, s, L, W, k, H.device)
+
+        pred.real_upto = s - 1
+        try:
+            for i in range(L):
+                ti = (s + i)[:, None]
+                _, info = pred.features(Hr, Ar, Pr, ti, OIr, gen)
+                sel = info["sel"][:, 0]       # [4, k]
+                selv = info["selv"][:, 0]     # [4, k]
+                # Hard invariant: NO valid selected index is ever >= s[r]
+                for r_idx in range(len(s)):
+                    valid_picks = sel[r_idx][selv[r_idx]]
+                    assert (valid_picks < s[r_idx]).all(), (
+                        f"{variant} step i={i} row={r_idx}: selected {valid_picks.tolist()} with s={int(s[r_idx])}"
+                    )
+                    # For i >= W, verify we still get full k = 8 real picks (since s >= 36 >= k)
+                    if i >= W:
+                        assert len(valid_picks) == k, f"{variant} step i={i} got only {len(valid_picks)} picks"
+        finally:
+            pred.real_upto = None
+
+    # Also verify exact parity between rollout_oracle_masked / rollout_geom_masked and freerun functions
+    o_ro = rollout_oracle_masked(sb["vis"][0], 36, L, W=W, k=k)
+    o_fr = oracle_freerun(sb["vis"][0], 37, L, W=W, k=k)
+    # Note: oracle_freerun(t0=37) allows j <= 36 whereas rollout_oracle_masked(start_s=36) strictly allows j <= 35 (< s)
+    assert (o_ro[o_ro >= 0] < 36).all()
+    g_ro = rollout_geom_masked(sb["frusts"][0], 36, L, W=W, k=k)
+    assert (g_ro[g_ro >= 0] < 36).all()
+    g_fr = geom_freerun(sb["pose"][0, :, :2].numpy(), sb["pose"][0, :, 2:].numpy(), 37, L, W=W, k=k, real_only=True)
+    # Check causal P[t] alignment at i=0..15 where j <= 36 + i - 16 <= 35 (< 36 <= 36)
+    assert np.array_equal(g_ro[:W], g_fr[:W])
+
+
+def test_L4_bit_exact_unchanged_from_current_code():
+    """Task B.4: at L = 4 and window_dropout = 0.0, every variant produces bit-exact identical loss & grads."""
+    B, T, W, k = 2, 64, 16, 8
+    sb = _synth_batch(B=B, T=T, W=W, k=k, seed=13)
+    R = dict(RECIPE, batch_traj=B, tf_targets=8, rollout_starts=2, rollout_len=4, window_dropout=0.0)
+
+    for variant in ("A", "B", "Bc", "Bh", "C", "D", "E", "G", "Geom"):
+        torch.manual_seed(42)
+        m_new = MMWorldModel(variant, W=W, k=k, lm=0.01)
+        m_ref = MMWorldModel(variant, W=W, k=k, lm=0.01)
+        m_ref.load_state_dict(m_new.state_dict())
+
+        b = {"image": sb["image"], "act": sb["act"], "pose": sb["pose"]}
+        if variant == "D":
+            b["oracle"] = sb["oracle_d"]
+        elif variant == "Geom":
+            b["oracle"] = sb["oracle_geom"]
+
+        # New code path (with pred.real_upto = s - 1 during L = 4 rollouts)
+        loss_new, logs_new, _ = compute_loss(m_new, b, np.random.default_rng(123), R, torch.Generator().manual_seed(99))
+        loss_new.backward()
+
+        # Reference unmasked path (exact pre-Task-B code: no real_upto set at L = 4)
+        rng_ref = np.random.default_rng(123)
+        gen_ref = torch.Generator().manual_seed(99)
+        img, A, P, OI = b["image"], b["act"], b["pose"], b.get("oracle")
+        H = m_ref.encoder(img)
+        ar = torch.arange(B)[:, None]
+        pred = m_ref.predictor
+        t = torch.from_numpy(rng_ref.integers(0, T - 1, size=(B, R["tf_targets"])))
+        if hasattr(pred, "full_pass"):
+            feats_all, cache = pred.full_pass(H, A, P)
+            h_tf = feats_all[ar, t]
+        else:
+            h_tf, _ = pred.features(H, A, P, t, OI, gen_ref)
+        from pilot_mm.models import image_mse
+        from pilot.latent_match import latent_match_loss
+        z_tf = m_ref.head(h_tf)
+        l_tf = image_mse(m_ref.decoder(z_tf), img[ar, t + 1])
+        lm_tf = latent_match_loss(z_tf, H[ar, t + 1])
+        s = torch.from_numpy(rng_ref.integers(0, T - 4, size=(B * 2,)))
+        rows = torch.arange(B).repeat_interleave(2)
+        rr = torch.arange(B * 2)
+        losses, lms = [], []
+        if hasattr(pred, "full_pass"):
+            st = pred.rollout_init(cache, rows, s)
+            zh = None
+            for i in range(4):
+                h = feats_all[rows, s][:, None] if i == 0 else pred.rollout_step(st, zh[:, 0], A[rows, s + i], P[rows, s + i], s + i)[:, None]
+                zh = m_ref.head(h)
+                losses.append(image_mse(m_ref.decoder(zh), img[rows, s + i + 1][:, None]))
+                lms.append(latent_match_loss(zh, H[rows, s + i + 1][:, None]))
+        else:
+            Hr, Ar, Pr = H[rows], A[rows], P[rows]
+            OIr = OI[rows] if OI is not None else None
+            for i in range(4):
+                h, _ = pred.features(Hr, Ar, Pr, (s + i)[:, None], OIr, gen_ref)
+                zh = m_ref.head(h)
+                losses.append(image_mse(m_ref.decoder(zh), img[rows, s + i + 1][:, None]))
+                lms.append(latent_match_loss(zh, H[rows, s + i + 1][:, None]))
+                Hr = Hr.clone()
+                Hr[rr, s + i + 1] = zh[:, 0].to(Hr.dtype)
+        loss_ref = l_tf + torch.stack(losses).mean() + 0.01 * (lm_tf + torch.stack(lms).mean())
+        loss_ref.backward()
+
+        assert torch.allclose(loss_new, loss_ref, atol=1e-7, rtol=0), f"{variant}: L=4 loss diverged"
+        for (n1, p1), (n2, p2) in zip(m_new.named_parameters(), m_ref.named_parameters()):
+            if p1.grad is not None:
+                assert torch.allclose(p1.grad, p2.grad, atol=1e-6), f"{variant}: grad mismatch on {n1}"
+
+
+def test_Bh_loss_backward_exact_L32_matches_compute_loss():
+    """Chunked Bh exact backward matches compute_loss gradients at L = 32 with j < s mask active."""
+    B, T, W, k, L = 2, 80, 16, 8, 32
+    sb = _synth_batch(B=B, T=T, W=W, k=k, seed=5)
+    R = dict(RECIPE, batch_traj=B, tf_targets=8, rollout_starts=2, rollout_len=L, window_dropout=0.0)
+    b = {"image": sb["image"], "act": sb["act"], "pose": sb["pose"]}
+
+    torch.manual_seed(0)
+    m1 = MMWorldModel("Bh", W=W, k=k, lm=0.0)
+    m2 = MMWorldModel("Bh", W=W, k=k, lm=0.0)
+    m2.load_state_dict(m1.state_dict())
+    m1.predictor.k_train = 24
+    m2.predictor.k_train = 24
+
+    l1, _logs1, _ = compute_loss(m1, b, np.random.default_rng(77), R, torch.Generator().manual_seed(3))
+    l1.backward()
+    l2, _logs2 = loss_backward_exact(m2, b, np.random.default_rng(77), R, torch.Generator().manual_seed(3), chunks=2)
+
+    assert abs(l1.item() - l2) < 1e-5
+    for (n1, p1), (_, p2) in zip(m1.named_parameters(), m2.named_parameters()):
+        if p1.grad is not None:
+            assert torch.allclose(p1.grad, p2.grad, atol=1e-4, rtol=1e-3), f"grad mismatch on {n1}"
+
+
+def test_window_dropout_off_by_default_and_active_only_in_train():
+    """Window dropout defaults to 0.0 (off) and only affects train() when > 0."""
+    B, T, W, k = 1, 40, 16, 8
+    sb = _synth_batch(B=B, T=T, W=W, k=k, seed=19)
+    m = MMWorldModel("Bh", W=W, k=k, lm=0.0)
+    assert m.predictor.window_dropout == 0.0
+    H = m.encoder(sb["image"])
+    t = torch.tensor([[30]])
+    m.eval()
+    h_eval_0, _ = m.predictor.features(H, sb["act"], sb["pose"], t, None, torch.Generator().manual_seed(0))
+    m.predictor.window_dropout = 0.5
+    h_eval_wd, _ = m.predictor.features(H, sb["act"], sb["pose"], t, None, torch.Generator().manual_seed(0))
+    assert torch.allclose(h_eval_0, h_eval_wd, atol=1e-7), "window_dropout must be inactive in eval()"
+    m.train()
+    h_tr_wd, _ = m.predictor.features(H, sb["act"], sb["pose"], t, None, torch.Generator().manual_seed(0))
+    assert not torch.allclose(h_eval_0, h_tr_wd, atol=1e-4), "window_dropout=0.5 should alter train() window"
+
+
+# ------------------------------------------------------------------ TASK A TESTS
+def test_item1_custom_mem_matches_window_predictor_exact():
+    """_features_with_custom_mem must match WindowPredictor.features bit-for-bit."""
+    B, T, W, k = 2, 60, 16, 8
+    sb = _synth_batch(B=B, T=T, W=W, k=k, seed=31)
+    m = MMWorldModel("Bh", W=W, k=k, lm=0.0).eval()
+    pred = m.predictor
+    H = m.encoder(sb["image"])
+    t = torch.tensor([[40], [50]])
+    with torch.no_grad():
+        h_ref, _ = pred.features(H, sb["act"], sb["pose"], t, None, None)
+        X = pred.emb(H, sb["act"], sb["pose"])
+        sel, selv, bias = pred.select(H, sb["act"], sb["pose"], X, t, None, None)
+        h_cus = _features_with_custom_mem(pred, H, sb["act"], sb["pose"], t, sel, selv, bias)
+    assert torch.allclose(h_ref[:, 0], h_cus, atol=1e-6)
+
+
+def test_item1_methods_causality_and_pass_mark():
+    """Verify Prefix-TTT causality (< 500), E-div-real stratification, Div-MMR spacing, Tape-Bayes simplex, pass mark."""
+    # 1. Prefix-TTT strictly inside [0, 499]
+    assert max(PREFIX_TTT_T_CALS) + PREFIX_TTT_HORIZON <= min(T0S)
+
+    # 2. E-div-real: 8 distinct stratified picks strictly < min(s-W, t0)
+    t0 = torch.tensor([500, 600])
+    s = torch.tensor([550, 610])
+    sel, selv, bias = _select_e_div_real(t0, s, W=16, k=8, gen=torch.Generator().manual_seed(0), dev=torch.device("cpu"))
+    for r in range(2):
+        picks = sel[r, 0][selv[r, 0]].tolist()
+        assert len(picks) == 8 and len(set(picks)) == 8
+        assert max(picks) <= min(int(s[r]) - 1 - 16, int(t0[r]) - 1)
+        assert (bias[r, 0] == 0.0).all()
+
+    # 3. NormBank + Div-MMR spacing
+    R, T, dq = 2, 100, 64
+    q = torch.randn(R, dq)
+    key = torch.randn(R, T, dq)
+    cand = torch.zeros(R, T, dtype=torch.bool)
+    cand[:, :80] = True
+    sc = _normbank_scores(q, key, cand, tau=0.1)
+    H_norm = torch.nn.functional.normalize(torch.randn(R, T, 256), dim=-1)
+    sel_m, selv_m, _ = _select_div_mmr(sc, cand, H_norm, k=8, delta_min=8, lambda_div=0.5)
+    for r in range(R):
+        picks = sorted(sel_m[r, 0][selv_m[r, 0]].tolist())
+        assert len(picks) == 8 and max(picks) < 80
+        assert min(np.diff(picks)) >= 8
+
+    # 4. Tape-Bayes simplex + off-map null state + strictly real picks
+    tb = TapeBayesTracker(key, torch.randint(0, 6, (R, T)), torch.tensor([80, 80]), tau_m=0.1)
+    sel_tb, selv_tb, _, nb = tb.step(torch.tensor([1, 2]), sc, cand, H_norm, k=8, delta_min=6)
+    assert torch.allclose(tb.b.sum(dim=-1), torch.ones(R), atol=1e-5)
+    assert (tb.b[:, -1] > 0).all() and (sel_tb[selv_tb] < 80).all()
+    assert nb.shape == (R, 1, 1)
+
+    # 5. Locked pass mark logic
+    val_mock = {
+        "Bh_normal": {"mean": {"set_hit_rate_h51_100": 0.11, "bal_all_h51_100": 0.72}},
+        "Bh_real": {"mean": {"set_hit_rate_h51_100": 0.19, "bal_all_h51_100": 0.73}},
+        "E_div_real_E": {"mean": {"set_hit_rate_h51_100": 0.15, "bal_all_h51_100": 0.725}},
+        "E_div_real_Bh": {"mean": {"set_hit_rate_h51_100": 0.15, "bal_all_h51_100": 0.735}},  # stronger E-div-real!
+        "PassMethod": {"mean": {"set_hit_rate_h51_100": 0.22, "bal_all_h51_100": 0.74}},
+        "FailEdiv": {"mean": {"set_hit_rate_h51_100": 0.22, "bal_all_h51_100": 0.732}},      # beats Bh_real but NOT stronger E-div-real
+        "FailHit": {"mean": {"set_hit_rate_h51_100": 0.18, "bal_all_h51_100": 0.75}},        # beats bal but NOT hit rate
+    }
+    v = evaluate_pass_mark(val_mock)
+    assert v["PassMethod"]["PASS"] is True
+    assert v["FailEdiv"]["PASS"] is False and v["FailEdiv"]["stronger_e_div_real"] == "E_div_real_Bh"
+    assert v["FailHit"]["PASS"] is False

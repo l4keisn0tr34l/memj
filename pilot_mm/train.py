@@ -22,6 +22,9 @@ import torch
 
 from .models import MMWorldModel, image_mse, param_report  # sets PILOT_N_AGE=25 before pilot.models
 from . import dataset as ds
+from .data import unpack_vis
+from .geom import rollout_geom_masked
+from .oracle import rollout_oracle_masked
 from pilot.latent_match import latent_match_loss
 from pilot.train import bh_k, lr_at
 
@@ -48,6 +51,36 @@ def collapse_stats(z, n=2048, seed=0):
     return std, float(torch.exp(-(p * torch.log(p.clamp(min=1e-12))).sum()))
 
 
+def _build_masked_rollout_oi(model, b, OI, rows, s, L, W, k, dev):
+    """For D and Geom when L > W, replace rollout steps i >= W with exact j < s masked greedy-cover picks.
+
+    When L <= W (e.g. L = 4), s + i - W < s already holds for every step, so OIr = OI[rows] is returned untouched
+    (zero overhead, bit-exact with current code).
+    """
+    if OI is None:
+        return None
+    if L <= W or model.variant not in ("D", "Geom"):
+        return OI[rows]
+    OIr = OI[rows].clone()
+    rows_cpu = rows.detach().cpu().numpy()
+    s_cpu = s.detach().cpu().numpy()
+    if model.variant == "D":
+        assert "vis_packed" in b, "D with L > W requires b['vis_packed'] for exact j < s masking"
+        vp = b["vis_packed"].detach().cpu().numpy()
+        unpacked = [unpack_vis(vp[bi]).reshape(vp.shape[1], 81) for bi in range(vp.shape[0])]
+        for r_idx, (bi, sr) in enumerate(zip(rows_cpu, s_cpu)):
+            masked = rollout_oracle_masked(unpacked[int(bi)], int(sr), L, W=W, k=k)
+            OIr[r_idx, int(sr) + W + 1:int(sr) + L + 1] = torch.from_numpy(masked[W:]).to(dev)
+    elif model.variant == "Geom":
+        assert "frustum_packed" in b, "Geom with L > W requires b['frustum_packed'] for exact j < s masking"
+        fp = b["frustum_packed"].detach().cpu().numpy()
+        unpacked = [unpack_vis(fp[bi]).reshape(fp.shape[1], 81) for bi in range(fp.shape[0])]
+        for r_idx, (bi, sr) in enumerate(zip(rows_cpu, s_cpu)):
+            masked = rollout_geom_masked(unpacked[int(bi)], int(sr), L, W=W, k=k)
+            OIr[r_idx, int(sr) + W + 1:int(sr) + L + 1] = torch.from_numpy(masked[W:]).to(dev)
+    return OIr
+
+
 def compute_loss(model, b, rng, R, gen):
     img, A, P = b["image"], b["act"], b["pose"]
     OI = b.get("oracle")
@@ -62,6 +95,7 @@ def compute_loss(model, b, rng, R, gen):
         feats_all, cache = pred.full_pass(H, A, P)
         h_tf = feats_all[ar, t]
     else:
+        pred.real_upto = None
         h_tf, _ = pred.features(H, A, P, t, OI, gen)
     z_tf = model.head(h_tf)
     loss_tf = image_mse(model.decoder(z_tf), img[ar, t + 1])
@@ -84,15 +118,21 @@ def compute_loss(model, b, rng, R, gen):
             lm_ro.append(latent_match_loss(zhat, H[rows, s + i + 1][:, None]))
     else:
         Hr, Ar, Pr = H[rows], A[rows], P[rows]
-        OIr = OI[rows] if OI is not None else None
-        for i in range(L):
-            ti = (s + i)[:, None]
-            h, _ = pred.features(Hr, Ar, Pr, ti, OIr, gen)
-            zhat = model.head(h)
-            losses.append(image_mse(model.decoder(zhat), img[rows, s + i + 1][:, None]))
-            lm_ro.append(latent_match_loss(zhat, H[rows, s + i + 1][:, None]))
-            Hr = Hr.clone()
-            Hr[rr, s + i + 1] = zhat[:, 0].to(Hr.dtype)
+        OIr = _build_masked_rollout_oi(model, b, OI, rows, s, L, R["W"], R["k"], dev)
+        # Hard pre-rollout real-only candidate mask (j < s, i.e. j <= s - 1) for every retrieval variant
+        prev_ru = pred.real_upto
+        pred.real_upto = s - 1
+        try:
+            for i in range(L):
+                ti = (s + i)[:, None]
+                h, _ = pred.features(Hr, Ar, Pr, ti, OIr, gen)
+                zhat = model.head(h)
+                losses.append(image_mse(model.decoder(zhat), img[rows, s + i + 1][:, None]))
+                lm_ro.append(latent_match_loss(zhat, H[rows, s + i + 1][:, None]))
+                Hr = Hr.clone()
+                Hr[rr, s + i + 1] = zhat[:, 0].to(Hr.dtype)
+        finally:
+            pred.real_upto = prev_ru
     loss_ro = torch.stack(losses).mean()
     lm_ro_m = torch.stack(lm_ro).mean()
     loss = loss_tf + loss_ro
@@ -140,9 +180,22 @@ def main(argv=None):
     ap.add_argument("--snap_at", default="")
     ap.add_argument("--stop_at", type=int, default=None)
     ap.add_argument("--train_traj", type=int, default=None, help="smoke test only: use a slice")
+    ap.add_argument("--rollout_len", type=int, default=RECIPE["rollout_len"],
+                    help="training rollout horizon L (default 4; configurable > W = 16, e.g. 32)")
+    ap.add_argument("--rollout_starts", type=int, default=None,
+                    help="rollout starts per trajectory nR (default 16; e.g. 2 for iso-frame L=32 on 8 GB)")
+    ap.add_argument("--window_dropout", type=float, default=0.0,
+                    help="separate Bh-only ablation: drop prob on past local-window frames 0..W-2 (OFF by default)")
     args = ap.parse_args(argv)
     snaps = {int(x) for x in args.snap_at.split(",") if x}
     R = dict(RECIPE)
+    R["rollout_len"] = int(args.rollout_len)
+    if args.rollout_starts is not None:
+        R["rollout_starts"] = int(args.rollout_starts)
+    R["window_dropout"] = float(args.window_dropout)
+    assert 0.0 <= R["window_dropout"] < 1.0, "window_dropout must be in [0, 1)"
+    if R["window_dropout"] > 0.0 and args.variant != "Bh":
+        raise ValueError("--window_dropout > 0 is reserved as a separate Bh-only ablation")
     name = run_name(args.variant, args.seed, args.lm)
     rdir = os.path.join(args.out, name)
     os.makedirs(rdir, exist_ok=True)
@@ -167,14 +220,21 @@ def main(argv=None):
     train_names = man["train"][:args.train_traj] if args.train_traj else man["train"]
     with_oracle = args.variant == "D"
     with_geom = args.variant == "Geom"
-    train = ds.TrajData(train_names, "train", with_oracle=with_oracle, with_geom=with_geom)
-    val = ds.TrajData(man["val"], "val", with_oracle=with_oracle, with_geom=with_geom)
+    need_l_gt_w = R["rollout_len"] > R["W"]
+    train = ds.TrajData(train_names, "train", with_oracle=with_oracle, with_geom=with_geom,
+                        with_vis_packed=(with_oracle and need_l_gt_w),
+                        with_geom_frustum=(with_geom and need_l_gt_w))
+    val = ds.TrajData(man["val"], "val", with_oracle=with_oracle, with_geom=with_geom,
+                      with_vis_packed=(with_oracle and need_l_gt_w),
+                      with_geom_frustum=(with_geom and need_l_gt_w))
     vb = [ds.batch_indices(999, i, len(val), R["batch_traj"]) for i in range(R["val_traj"] // R["batch_traj"])]
     val_batches = [torch.utils.data.default_collate([val[i] for i in idx]) for idx in vb]
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     model = MMWorldModel(args.variant, W=R["W"], k=R["k"], lm=args.lm).to(dev)
+    if hasattr(model.predictor, "window_dropout"):
+        model.predictor.window_dropout = R["window_dropout"]
     decay, no_decay = [], []
     for p in model.parameters():
         if p.requires_grad:
@@ -340,31 +400,38 @@ def loss_backward_exact(model, b, rng, R, gen, chunks=1, ckpt=False):
     ar = torch.arange(B, device=dev)[:, None]
     tot = {"loss_tf": 0.0, "loss_ro": 0.0, "loss_lm_tf": 0.0, "loss_lm_ro": 0.0}
     lm = model.lm
-    for c in range(chunks):
-        with ac():
-            tc = t[:, c * M // chunks:(c + 1) * M // chunks]
-            h = feat(Hd, A, P, tc, OI, gen)
-            z = model.head(h)
-            l_tf = image_mse(model.decoder(z), img[ar, tc + 1])
-            lm_tf = latent_match_loss(z, Hd[ar, tc + 1])
-            sel = torch.arange(c * NR // chunks, (c + 1) * NR // chunks, device=dev)
-            rows, sc = rows_all[sel], s[sel]
-            rr = torch.arange(sel.shape[0], device=dev)
-            Hr, Ar, Pr = Hd[rows], A[rows], P[rows]
-            OIr = OI[rows] if OI is not None else None
-            lro, lmro = [], []
-            for i in range(L):
-                h = feat(Hr, Ar, Pr, (sc + i)[:, None], OIr, gen)
-                zh = model.head(h)
-                lro.append(image_mse(model.decoder(zh), img[rows, sc + i + 1][:, None]))
-                lmro.append(latent_match_loss(zh, Hd[rows, sc + i + 1][:, None]))
-                Hr = Hr.clone()
-                Hr[rr, sc + i + 1] = zh[:, 0].to(Hr.dtype)
-            l_ro, lm_ro = torch.stack(lro).mean(), torch.stack(lmro).mean()
-            part = (l_tf + (lm * lm_tf if lm > 0 else 0)) / chunks + (l_ro + (lm * lm_ro if lm > 0 else 0)) / chunks
-        part.backward()
-        for k, v in (("loss_tf", l_tf), ("loss_ro", l_ro), ("loss_lm_tf", lm_tf), ("loss_lm_ro", lm_ro)):
-            tot[k] += v.item() / chunks
+    OIr_all = _build_masked_rollout_oi(model, b, OI, rows_all, s, L, R["W"], R["k"], dev)
+    prev_ru = pred.real_upto
+    try:
+        for c in range(chunks):
+            with ac():
+                pred.real_upto = None
+                tc = t[:, c * M // chunks:(c + 1) * M // chunks]
+                h = feat(Hd, A, P, tc, OI, gen)
+                z = model.head(h)
+                l_tf = image_mse(model.decoder(z), img[ar, tc + 1])
+                lm_tf = latent_match_loss(z, Hd[ar, tc + 1])
+                sel = torch.arange(c * NR // chunks, (c + 1) * NR // chunks, device=dev)
+                rows, sc = rows_all[sel], s[sel]
+                rr = torch.arange(sel.shape[0], device=dev)
+                Hr, Ar, Pr = Hd[rows], A[rows], P[rows]
+                OIr = OIr_all[sel] if OIr_all is not None else None
+                pred.real_upto = sc - 1
+                lro, lmro = [], []
+                for i in range(L):
+                    h = feat(Hr, Ar, Pr, (sc + i)[:, None], OIr, gen)
+                    zh = model.head(h)
+                    lro.append(image_mse(model.decoder(zh), img[rows, sc + i + 1][:, None]))
+                    lmro.append(latent_match_loss(zh, Hd[rows, sc + i + 1][:, None]))
+                    Hr = Hr.clone()
+                    Hr[rr, sc + i + 1] = zh[:, 0].to(Hr.dtype)
+                l_ro, lm_ro = torch.stack(lro).mean(), torch.stack(lmro).mean()
+                part = (l_tf + (lm * lm_tf if lm > 0 else 0)) / chunks + (l_ro + (lm * lm_ro if lm > 0 else 0)) / chunks
+            part.backward()
+            for k, v in (("loss_tf", l_tf), ("loss_ro", l_ro), ("loss_lm_tf", lm_tf), ("loss_lm_ro", lm_ro)):
+                tot[k] += v.item() / chunks
+    finally:
+        pred.real_upto = prev_ru
     H.backward(Hd.grad)
     loss = tot["loss_tf"] + tot["loss_ro"] + (lm * (tot["loss_lm_tf"] + tot["loss_lm_ro"]) if lm > 0 else 0.0)
     return loss, tot

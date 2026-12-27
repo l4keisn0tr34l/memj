@@ -83,6 +83,21 @@ def geom_path(split, root=ROOT):
     return os.path.join(root, f"geom_{'eval' if split == 'eval' else 'train'}.npz")
 
 
+def geom_frustum_path(split, root=ROOT):
+    return os.path.join(root, f"geom_frustum_{'eval' if split == 'eval' else 'train'}.npz")
+
+
+def load_geom_frustum(names, split, root=ROOT):
+    p = geom_frustum_path(split, root)
+    if not os.path.exists(p):
+        return None
+    d = np.load(p)
+    pos = {n: i for i, n in enumerate(d["names"])}
+    if any(n not in pos for n in names):
+        return None
+    return d["frustum_packed"][[pos[n] for n in names]]
+
+
 def load_labels(names, split, root=ROOT, keys=("act", "agent_pos", "agent_dir", "vis")):
     """Labels for `names` (in that order) from the per-part label files. split: 'train'/'val' (train parts) or 'eval'."""
     want = {n: i for i, n in enumerate(names)}
@@ -124,7 +139,8 @@ def load_geom(names, split, root=ROOT):
 class TrajData(torch.utils.data.Dataset):
     """One item = one whole trajectory (image decoded here, labels from memory)."""
 
-    def __init__(self, names, split, root=ROOT, with_oracle=True, with_geom=False):
+    def __init__(self, names, split, root=ROOT, with_oracle=True, with_geom=False,
+                 with_vis_packed=False, with_geom_frustum=False):
         assert not (with_oracle and with_geom), "choose oracle or geom, not both"
         self.names, self.root = list(names), root
         self.dir = os.path.join(root, "eval" if split == "eval" else "train")
@@ -132,6 +148,9 @@ class TrajData(torch.utils.data.Dataset):
         self.act = lab["act"].astype(np.int64)
         self.pose = np.concatenate([lab["agent_pos"], lab["agent_dir"]], -1).astype(np.float32)
         self.vis = lab["vis"]
+        self.with_vis_packed = with_vis_packed
+        self.with_geom_frustum = with_geom_frustum
+        self.geom_frustum = load_geom_frustum(self.names, split, root) if with_geom_frustum else None
         if with_oracle:
             self.oracle = load_oracle(self.names, split, root).astype(np.int64)
         elif with_geom:
@@ -151,6 +170,15 @@ class TrajData(torch.utils.data.Dataset):
                "pose": torch.from_numpy(self.pose[i]), "i": i}
         if self.oracle is not None:
             out["oracle"] = torch.from_numpy(self.oracle[i])
+        if self.with_vis_packed:
+            out["vis_packed"] = torch.from_numpy(self.vis[i])
+        if self.with_geom_frustum:
+            if self.geom_frustum is not None:
+                out["frustum_packed"] = torch.from_numpy(self.geom_frustum[i])
+            else:
+                from .geom import unoccluded_frustum
+                F_u = unoccluded_frustum(self.pose[i, :, :2], self.pose[i, :, 2:])
+                out["frustum_packed"] = torch.from_numpy(np.packbits(F_u.astype(np.uint8), axis=-1))
         return out
 
 

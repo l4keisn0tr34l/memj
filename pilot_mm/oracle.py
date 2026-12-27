@@ -93,6 +93,53 @@ def oracle_freerun(vis: np.ndarray, t0: int, horizon: int, W: int = 16, k: int =
     return out
 
 
+def greedy_cover_step_masked(mask_grid: np.ndarray, tgt_step: int, max_cand_excl: int, W: int = 16, k: int = 8) -> np.ndarray:
+    """Single-step greedy cover over candidates j <= min(tgt_step - 1 - W, max_cand_excl - 1) (strictly j < max_cand_excl).
+
+    mask_grid: [T, 81] bool (ray-cast `vis` for D, or unoccluded frustum `F` for Geom).
+    When used for D, pass tgt_step = s + i + 1 (predicting frame s+i+1); for Geom causal P[t], pass tgt_step = s + i.
+    Wait: for exact parity with oracle_freerun / geom_freerun, use `rollout_oracle_masked` / `rollout_geom_masked` below.
+    """
+    jmax = min(tgt_step - 1 - W, max_cand_excl - 1)
+    out = np.full((k,), -1, dtype=np.int64)
+    if jmax < 0:
+        return out
+    n_cand = jmax + 1
+    vc = np.nonzero(mask_grid[tgt_step])[0]
+    if not vc.size:
+        return out
+    cov = mask_grid[:n_cand][:, vc]
+    tgt = cov.any(0)
+    chosen, _ = _greedy(cov[:, tgt], cov.sum(1), k, n_cand)
+    out[:len(chosen)] = chosen
+    return out
+
+
+def rollout_oracle_masked(vis: np.ndarray, start_s: int, L: int, W: int = 16, k: int = 8) -> np.ndarray:
+    """Exact pre-rollout real-only (j < start_s) oracle picks for training rollout predicting frames start_s+1 .. start_s+L.
+
+    For rollout step i (0..L-1), input step is t = start_s + i, predicted frame is p = start_s + i + 1.
+    Candidates are strictly j <= min(t - W, start_s - 1) = min(start_s + i - W, start_s - 1).
+    Returns [L, k] int64 (-1 empty). Matches `oracle_freerun` convention identically.
+    """
+    vis = np.asarray(vis, dtype=bool)
+    out = np.full((L, k), -1, dtype=np.int64)
+    for i in range(L):
+        p = start_s + i + 1
+        jmax = min(start_s + i - W, start_s - 1)
+        if jmax < 0:
+            continue
+        n_cand = jmax + 1
+        vc = np.nonzero(vis[p])[0]
+        if not vc.size:
+            continue
+        cov = vis[:n_cand][:, vc]
+        tgt = cov.any(0)
+        chosen, _ = _greedy(cov[:, tgt], cov.sum(1), k, n_cand)
+        out[i, :len(chosen)] = chosen
+    return out
+
+
 def seen_age_freerun(vis: np.ndarray, t0: int, horizon: int):
     """Free-run categories relative to real data before t0: for target frame t0+i, per tile: -1 = not visible,
     -2 = visible and never seen in frames 0..t0-1, else age = (t0+i) - last real sighting (>= i+1)."""

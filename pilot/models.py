@@ -174,7 +174,8 @@ class WindowPredictor(nn.Module):
             self.mem_z = nn.Linear(DZ, DM)
             self.age = nn.Embedding(N_AGE, DM)
             self.null = nn.Parameter(torch.zeros(1, DM))
-        self.real_upto = None   # evaluation-only (F-real): restrict candidates to steps <= real_upto
+        self.real_upto = None   # int or 1D LongTensor [N]: restrict candidates to steps j <= real_upto
+        self.window_dropout = 0.0  # OFF by default; when >0 in train(), randomly mask past window positions 0..W-2
         # content-scorer design (B-nopose-supervised diagnostic only; defaults = the B-content design)
         self.q_from, self.k_from, self.qk_mlp = "cur", "mem", True
         if retrieval in ("learned", "learned_content"):
@@ -218,11 +219,17 @@ class WindowPredictor(nn.Module):
         k = self.k
         j = torch.arange(T, device=H.device)
         cand = j[None, None, :] <= (t - self.W)[..., None]          # j <= t-W  (candidate_max(t+1))
+        ru = None
         if self.real_upto is not None:
-            cand = cand & (j <= self.real_upto)[None, None, :]
+            ru = (self.real_upto.to(H.device)[:, None, None]
+                  if torch.is_tensor(self.real_upto) else int(self.real_upto))
+            cand = cand & (j[None, None, :] <= ru)
         if self.retrieval == "oracle":
             sel = _gather_t(oracle_idx, t + 1).long()                 # oracle set for target t+1
-            sel = torch.where(sel <= (t - self.W)[..., None], sel, torch.full_like(sel, -1))
+            max_j = (t - self.W)[..., None]
+            if ru is not None:
+                max_j = torch.minimum(max_j, ru if torch.is_tensor(ru) else torch.full_like(max_j, ru))
+            sel = torch.where(sel <= max_j, sel, torch.full_like(sel, -1))
             selv = sel >= 0
             bias = torch.zeros(sel.shape, device=H.device)
         else:
@@ -275,6 +282,10 @@ class WindowPredictor(nn.Module):
         valid = idx >= 0
         x = X[torch.arange(Nn, device=H.device)[:, None, None], idx.clamp(min=0)].reshape(Nn * M, W, DM)
         valid = valid.reshape(Nn * M, W)
+        if self.training and self.window_dropout > 0.0 and W > 1:
+            # Separate Bh-only ablation (OFF by default): mask past window positions 0..W-2, always keep current step W-1
+            keep = torch.rand((Nn * M, W - 1), device=H.device, generator=gen) >= self.window_dropout
+            valid = torch.cat([valid[:, :-1] & keep, valid[:, -1:]], dim=1)
         causal = torch.ones(W, W, dtype=torch.bool, device=H.device).tril()
         eye = torch.eye(W, dtype=torch.bool, device=H.device)
         mask = (causal[None] & (valid[:, None, :] | eye[None]))[:, None]   # [NM,1,W,W]

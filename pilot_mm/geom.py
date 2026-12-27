@@ -84,6 +84,29 @@ def geom_freerun(pos: np.ndarray, direction: np.ndarray, t0: int, horizon: int,
     return out
 
 
+def rollout_geom_masked(frustum: np.ndarray, start_s: int, L: int, W: int = W, k: int = K) -> np.ndarray:
+    """Exact causal pre-rollout real-only (j < start_s) geometric frustum picks for training rollout.
+
+    For rollout step i (0..L-1), current pose is P[t] = P[start_s + i] (strictly causal for predicting frame start_s+i+1).
+    Candidates are strictly j <= min(start_s + i - W, start_s - 1). Returns [L, k] int64 (-1 empty).
+    """
+    F = np.asarray(frustum, dtype=bool)
+    out = np.full((L, k), -1, dtype=np.int64)
+    for i in range(L):
+        t = start_s + i
+        jmax = min(t - W, start_s - 1)
+        if jmax < 0:
+            continue
+        vc = np.nonzero(F[t])[0]
+        if not vc.size:
+            continue
+        n_cand = jmax + 1
+        cov = F[:n_cand][:, vc]
+        chosen, _ = _greedy(cov, cov.sum(1), k, n_cand)
+        out[i, :len(chosen)] = chosen
+    return out
+
+
 def _one(job):
     pos, direction = job
     return geom_indices(pos, direction, W, K)
@@ -108,10 +131,41 @@ def precompute(split: str, workers: int = 6):
     print(f"[geom {split}] wrote {out}: {len(names)} trajectories", flush=True)
 
 
+def _one_frustum(job):
+    pos, direction = job
+    return np.packbits(unoccluded_frustum(pos, direction).astype(np.uint8), axis=-1)
+
+
+def precompute_frustums(split: str, workers: int = 6):
+    """Precompute bit-packed unoccluded frustums [N, T, 11] uint8 (~116 MB for train+val, ~5 min on 6 cores)
+    for fast L > W j < s training rollouts without re-running ray-casting in DataLoader workers."""
+    files = ([os.path.join(ROOT, "eval_labels.npz")] if split == "eval"
+             else sorted(glob.glob(os.path.join(ROOT, "train_labels_part*.npz"))))
+    names, frusts = [], []
+    t0 = time.time()
+    for f in files:
+        d = np.load(f)
+        jobs = list(zip(d["agent_pos"], d["agent_dir"]))
+        with Pool(workers) as p:
+            res = p.map(_one_frustum, jobs, chunksize=8)
+        names += list(d["names"])
+        frusts += res
+        print(f"[geom_frustum {split}] {os.path.basename(f)}: {len(d['names'])} done ({time.time() - t0:.0f}s)", flush=True)
+    out = os.path.join(ROOT, f"geom_frustum_{split}.npz")
+    np.savez_compressed(out + ".tmp.npz", names=np.array(names), frustum_packed=np.stack(frusts))
+    os.replace(out + ".tmp.npz", out)
+    print(f"[geom_frustum {split}] wrote {out}: {len(names)} trajectories", flush=True)
+
+
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--splits", nargs="+", default=["eval", "train"])
+    ap.add_argument("--frustums_only", action="store_true",
+                    help="precompute bit-packed unoccluded frustums for fast L > W j < s Geom training rollouts")
     a = ap.parse_args()
     for s in a.splits:
-        precompute(s, a.workers)
+        if a.frustums_only:
+            precompute_frustums(s, a.workers)
+        else:
+            precompute(s, a.workers)
