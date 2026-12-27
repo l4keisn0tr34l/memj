@@ -381,3 +381,21 @@ def test_step1_lambda_selection_rule():
         assert False, "must reject non-verdict split"
     except AssertionError:
         pass
+
+
+def test_official_part_lists_match_manifest_exact():
+    """Per-part file lists partition manifest.json exactly: 1,000 eval + 4 x 2,900 = 11,600 train+val."""
+    import os
+    from pilot_mm import dataset as ds
+
+    man = ds.load_manifest()
+    want_tr = set(man["train"]) | set(man["val"])
+    want_ev = set(man["eval"])
+    ev_part = {l.strip().split(":")[-1] for l in open(os.path.join(ds.ROOT, "eval_files.txt")) if l.strip()}
+    assert ev_part == want_ev and len(ev_part) == 1000
+    tr_parts = [
+        {l.strip().split(":")[-1] for l in open(os.path.join(ds.ROOT, f"train_files_part{i}.txt")) if l.strip()}
+        for i in range(4)
+    ]
+    assert all(len(p) == 2900 for p in tr_parts)
+    assert set().union(*tr_parts) == want_tr and sum(len(p) for p in tr_parts) == len(want_tr) == 11600

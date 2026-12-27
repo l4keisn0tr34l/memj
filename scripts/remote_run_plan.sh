@@ -171,14 +171,31 @@ case "$STAGE" in
     fi
 
     echo "=== GPU-B: Seed-0 screening of all 6 variants at L=32, nR=2, lam=${BEST_LM} ==="
-    for v in A E Bh C D Geom; do
+    # Note on evaluation modes (built into pilot_mm/val_eval.py & pilot_mm/test_eval.py via REAL_ONLY_RUNS):
+    #   E, Bh, Geom -> automatically evaluated in BOTH normal freerun AND freerun_real_only (real-only picks < t0);
+    #                  E-real is the E checkpoint evaluated with real_only=True (not a separate trained model).
+    #   A, C, D     -> evaluated in normal freerun (A has no memory, C uses full history, D oracle is real pre-t0).
+    # Reuse the Bh s0 checkpoint & VERDICT eval already produced during the lambda screen above (no retraining),
+    # then run test_eval on it so Bh s0 gets the exact same VERDICT + TEST evaluation as the other 5 variants.
+    if [ ! -f "${RUNS_STEP1}/mm_Bh_s0/train_done.json" ] || [ ! -f "${VAL_L32}/mm_Bh_s0_l32_lam${BEST_LM}_verdict.json" ]; then
+      echo "ERROR: Expected Bh s0 at lam=${BEST_LM} from lambda screen to exist before reuse!" >&2
+      exit 1
+    fi
+    echo "[REUSE Bh s0] Reusing ${RUNS_STEP1}/mm_Bh_s0 (train + VERDICT done during lambda screen); running TEST eval."
+    _test_eval_if_needed "${RUNS_STEP1}/mm_Bh_s0" "$TEST_STEP1"
+
+    for v in A E C D Geom; do
       _train_if_needed "$v" 0 "$BEST_LM" "$RUNS_STEP1" 32 2
       _val_verdict_if_needed "${RUNS_STEP1}/mm_${v}_s0" "$VAL_L32" "mm_${v}_s0_l32_lam${BEST_LM}_verdict"
       _test_eval_if_needed "${RUNS_STEP1}/mm_${v}_s0" "$TEST_STEP1"
     done
 
+    # Render Step-1 test table (matching seed-0 format: E normal + E-real, Bh normal + real-only, Geom, A, C, D)
+    "$PY" scripts/mm_test_table.py --test_dir "$TEST_STEP1" --out "${TEST_STEP1}_table.md" --no_picker_diag
+
     echo "========================================================================="
     echo "GPU-B SEED-0 SCREENING COMPLETE (lam=${BEST_LM}, L=32, nR=2, 6 variants)."
+    echo "Summary table written to: ${TEST_STEP1}_table.md"
     echo "STOPPING FOR USER REVIEW — Seeds 1-2 will NOT launch automatically."
     echo "After review, launch Seeds 1-2 with:"
     echo "  APPROVE_SEEDS_1_2=1 bash scripts/remote_run_plan.sh gpu_b_seeds_1_2"
@@ -229,7 +246,8 @@ case "$STAGE" in
         _test_eval_if_needed "${RUNS_STEP1}/mm_${v}_s${s}" "$TEST_STEP1"
       done
     done
-    echo "=== GPU-B SEEDS 1-2 COMPLETE ==="
+    "$PY" scripts/mm_test_table.py --test_dir "$TEST_STEP1" --out "${TEST_STEP1}_table.md" --no_picker_diag
+    echo "=== GPU-B SEEDS 1-2 COMPLETE (table: ${TEST_STEP1}_table.md) ==="
     ;;
 
   *)

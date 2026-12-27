@@ -3,11 +3,18 @@ Seed means (per-seed values in brackets when > 1 seed). Every table carries the 
 and the one-step decoded accuracy (user, 25 Dec). Free-run cosine z-hat vs z for every variant (user, 25 Dec).
 Seen/unseen-layout groups (user, 25 Dec). Real-only memory for E, Bc, Bh; success bar for Bc and Bh = E-real
 (beats E-real in all seeds by more than the seed spread = std of the per-seed paired differences)."""
+import argparse
 import glob
 import json
 import os
 
 import numpy as np
+
+_ap = argparse.ArgumentParser()
+_ap.add_argument("--test_dir", default="results/mm_test")
+_ap.add_argument("--out", default="results/mm_test_table.md")
+_ap.add_argument("--no_picker_diag", action="store_true")
+_args = _ap.parse_args()
 
 ORDER = ["A", "B", "D", "Geom", "Bc", "Bh", "E", "C", "G"]
 NAMES = {"A": "A window", "B": "B learned (pose)", "D": "D oracle", "Geom": "Geom frustum (pose+FOV)",
@@ -15,7 +22,7 @@ NAMES = {"A": "A window", "B": "B learned (pose)", "D": "D oracle", "Geom": "Geo
          "Bh": "Bh content-only scorer, soft-to-hard (no pose in query/key)",
          "E": "E random", "C": "C full history", "G": "G GRU"}
 R = {}
-for f in sorted(glob.glob("results/mm_test/mm_*_s[0-9].json")):
+for f in sorted(glob.glob(os.path.join(_args.test_dir, "mm_*_s[0-9].json"))):
     d = json.load(open(f))
     R.setdefault(d["variant"], {})[int(d["run"].rsplit("_s", 1)[1])] = d
 vs = [v for v in ORDER if v in R]
@@ -234,7 +241,7 @@ rk_specs = [
     ("Bh content-only scorer, soft-to-hard (real-only)", "results/mm_picker_diag/mm_Bh_s0_real_only_tf_vs_fr.json"),
     ("E random (empirical)", "results/mm_picker_diag/mm_E_s0_tf_vs_fr.json"),
 ]
-rk_loaded = [(lbl, json.load(open(p))) for lbl, p in rk_specs if os.path.exists(p)]
+rk_loaded = [] if _args.no_picker_diag else [(lbl, json.load(open(p))) for lbl, p in rk_specs if os.path.exists(p)]
 if rk_loaded:
     out += ["", "## Picker rank diagnostic (Seed 0, 102 test rollouts): tie-aware max-coverage & single d_best vs. random chance / E", "",
             "| variant | TF tie-aware Top-8 / Med | FR tie-aware Top-8 / Med | FR tie-aware h=1 → h=100 | TF single d_best Top-8 / Med | FR single d_best Top-8 / Med | Tied-miss Top-1 imag (h 51-100) |",
@@ -267,5 +274,6 @@ if rk_loaded:
                    f"{ch_ref['tied_top8']*100:.1f}% / E={ch_ref['tied_exp_rank']:.0f} | "
                    f"{ch_ref['tied_top8']*100:.1f}% / E={ch_ref['tied_exp_rank']:.0f} | — | "
                    f"{ch_ref['single_top8']*100:.2f}% / — | {ch_ref['single_top8']*100:.2f}% / — | — |")
-open("results/mm_test_table.md", "w").write("\n".join(out) + "\n")
+os.makedirs(os.path.dirname(_args.out) or ".", exist_ok=True)
+open(_args.out, "w").write("\n".join(out) + "\n")
 print("\n".join(out))

@@ -109,10 +109,13 @@ fi
 if [ "$DATA_MODE" = "download_official" ]; then
   # Verified official Memory Maze 9x9 Google Drive IDs (identical raw .npz bytes to local data_mm/9x9).
   # Extracts ONLY files listed in manifest.json directly via Python zipfile (no WSL /mnt/c statvfs call).
-  "$PY" - "$REMOTE_DATA_DIR" <<'PYEOF'
+  # Single-attempt download (NO retry loops): on failure or quota/non-zip response, deletes partial zip
+  # and prints the exact manifest-only rsync fallback command from the home PC.
+  "$PY" - "$REMOTE_DATA_DIR" "$REMOTE_WORKDIR" <<'PYEOF'
 import json, os, subprocess, sys, zipfile
 
 root = sys.argv[1]
+workdir = sys.argv[2]
 man = json.load(open(os.path.join(root, "manifest.json")))
 want_train = set(man["train"]) | set(man["val"])
 want_eval = set(man["eval"])
@@ -121,41 +124,94 @@ os.makedirs(os.path.join(root, "eval"), exist_ok=True)
 zdir = os.path.join(root, "_zips_tmp")
 os.makedirs(zdir, exist_ok=True)
 
+
+def _load_part_list(fname, manifest_set):
+    p = os.path.join(root, fname)
+    if not os.path.exists(p):
+        print(f"ERROR: missing part list {p} — upload metadata first via mm_manifest_files.py --mode meta_only.", file=sys.stderr)
+        sys.exit(1)
+    names = {line.strip().split(":")[-1] for line in open(p) if line.strip()}
+    in_man = names & manifest_set
+    if not in_man:
+        print(f"ERROR: {p} has 0 entries matching manifest.json!", file=sys.stderr)
+        sys.exit(1)
+    return in_man
+
+
+def _fail_with_rsync_fallback(zname, zpath, reason):
+    for p in (zpath, zpath + ".part"):
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+    print(f"\nERROR: Google Drive download failed for {zname}: {reason}", file=sys.stderr)
+    print("Partial zip removed. No retry loop will be attempted.", file=sys.stderr)
+    print("\nFallback — run these two commands on your home PC for a manifest-only rsync (~42.7 GiB):", file=sys.stderr)
+    print("  /home/aarnav/attjep/.venv/bin/python /home/aarnav/attjep-next/scripts/mm_manifest_files.py \\", file=sys.stderr)
+    print("    --repo_root /home/aarnav/attjep --mode full --ckpts item1 > /tmp/mm_rsync_full.txt", file=sys.stderr)
+    print(f"  rsync -avP --files-from=/tmp/mm_rsync_full.txt /home/aarnav/attjep/ <USER>@<HOST>:{workdir}/", file=sys.stderr)
+    print("Then re-run scripts/remote_setup.sh with DATA_MODE=rsync.", file=sys.stderr)
+    sys.exit(1)
+
+
 PARTS = [
-    ("eval.zip",        "18YPeLnu_TkVx7r4mZjeQ9gSMPEI-jtiP", "eval",  want_eval),
-    ("train-part0.zip", "1EdWafDjZG3VUo7CXTERx7fTx4IqWWNvC", "train", want_train),
-    ("train-part1.zip", "1Kyn8seqBiU8drJ8uyS2RSgeefLatUCzi", "train", want_train),
-    ("train-part2.zip", "1FaxOJJu6hbPjkab5dtCu-QWxMVDEcj5T", "train", want_train),
-    ("train-part3.zip", "1S6G-knZUG2V0Jhobseb_2-_V5n2jhVMS", "train", want_train),
+    ("eval.zip",        "18YPeLnu_TkVx7r4mZjeQ9gSMPEI-jtiP", "eval",  _load_part_list("eval_files.txt", want_eval)),
+    ("train-part0.zip", "1EdWafDjZG3VUo7CXTERx7fTx4IqWWNvC", "train", _load_part_list("train_files_part0.txt", want_train)),
+    ("train-part1.zip", "1Kyn8seqBiU8drJ8uyS2RSgeefLatUCzi", "train", _load_part_list("train_files_part1.txt", want_train)),
+    ("train-part2.zip", "1FaxOJJu6hbPjkab5dtCu-QWxMVDEcj5T", "train", _load_part_list("train_files_part2.txt", want_train)),
+    ("train-part3.zip", "1S6G-knZUG2V0Jhobseb_2-_V5n2jhVMS", "train", _load_part_list("train_files_part3.txt", want_train)),
 ]
 
 gdown_bin = os.path.join(os.path.dirname(sys.executable), "gdown")
-for zname, fid, subdir, want in PARTS:
+for zname, fid, subdir, part_want in PARTS:
     out_dir = os.path.join(root, subdir)
     have = {f for f in os.listdir(out_dir) if f.endswith(".npz")}
-    if want.issubset(have):
-        print(f"SKIP {zname}: all {len(want)} {subdir} files already present", flush=True)
+    if part_want.issubset(have):
+        print(f"SKIP {zname}: all {len(part_want)} manifest files for this part already present", flush=True)
         continue
     zpath = os.path.join(zdir, zname)
+    if os.path.exists(zpath) and not zipfile.is_zipfile(zpath):
+        os.remove(zpath)
     if not os.path.exists(zpath):
-        print(f"Downloading {zname} (Drive ID {fid}) ...", flush=True)
-        subprocess.run([gdown_bin, "--id", fid, "-O", zpath], check=True)
+        print(f"Downloading {zname} (Drive ID {fid}, single attempt) ...", flush=True)
+        proc = subprocess.run([gdown_bin, "--id", fid, "-O", zpath], check=False)
+        if proc.returncode != 0:
+            _fail_with_rsync_fallback(zname, zpath, f"gdown exited with code {proc.returncode} (network or Google Drive quota error)")
+        if not os.path.exists(zpath) or not zipfile.is_zipfile(zpath):
+            _fail_with_rsync_fallback(zname, zpath, "downloaded file is missing or not a valid zip (likely Drive quota/HTML page)")
+
+    matched_in_zip = 0
     extracted = 0
-    with zipfile.ZipFile(zpath) as zf:
-        for member in zf.namelist():
-            bn = os.path.basename(member)
-            if not bn.endswith(".npz") or bn not in want:
-                continue
-            dst = os.path.join(out_dir, bn)
-            if os.path.exists(dst):
-                continue
-            tmp = dst + ".tmp"
-            with open(tmp, "wb") as f:
-                f.write(zf.read(member))
-            os.replace(tmp, dst)
-            extracted += 1
+    try:
+        with zipfile.ZipFile(zpath) as zf:
+            for member in zf.namelist():
+                bn = os.path.basename(member)
+                if not bn.endswith(".npz") or bn not in part_want:
+                    continue
+                matched_in_zip += 1
+                dst = os.path.join(out_dir, bn)
+                if os.path.exists(dst):
+                    continue
+                tmp = dst + ".tmp"
+                with open(tmp, "wb") as f:
+                    f.write(zf.read(member))
+                os.replace(tmp, dst)
+                extracted += 1
+    except (zipfile.BadZipFile, OSError) as e:
+        _fail_with_rsync_fallback(zname, zpath, f"corrupt/incomplete zip during extraction: {e}")
+
     os.remove(zpath)
-    print(f"Extracted {extracted} manifest files from {zname} and deleted zip.", flush=True)
+    have_after = {f for f in os.listdir(out_dir) if f.endswith(".npz")}
+    present_for_part = len(part_want & have_after)
+    if matched_in_zip != len(part_want) or present_for_part != len(part_want):
+        print(
+            f"ERROR: {zname} per-part manifest count mismatch! "
+            f"expected={len(part_want)}, matched_in_zip={matched_in_zip}, present_on_disk={present_for_part}. Stopping.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    print(f"VERIFIED {zname}: {present_for_part}/{len(part_want)} manifest files ({extracted} newly extracted); zip deleted.", flush=True)
 
 have_tr = {f for f in os.listdir(os.path.join(root, "train")) if f.endswith(".npz")}
 have_ev = {f for f in os.listdir(os.path.join(root, "eval")) if f.endswith(".npz")}
