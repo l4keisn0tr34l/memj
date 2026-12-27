@@ -55,9 +55,10 @@ def main():
     out = [
         "# Memory Maze 9×9 Official Offline Map-Probe Results (Context Comparison)",
         "",
-        "Protocol: 4-hidden-layer MLP (`1024` units, `LayerNorm` + `SiLU`), input `[h_t, z_t]` + `agent_pos` + `agent_dir`, "
-        "trained on cached frozen states (11,100 training trajs) to validation plateau (< 0.1 pp walls acc gain per 1k steps "
-        "over last 5k, max 100k steps), scored on steps 500–1000 of all 1,000 official eval trajectories.",
+        "Protocol: separate 4-hidden-layer MLPs (`1024` units, `LayerNorm eps=1e-3` + `ELU`, `Adam 3e-4 eps=1e-5`, "
+        "matching Memory Maze `arXiv:2210.13383` Table `hparams_probe`), natural state (`[h_t, z_t]` for window/C; "
+        "raw 3×360 GRU states + `z_t` for G), pose in WallsProbe only (no pose in ObjectsProbe), fixed step budget "
+        "on 11,100 training trajs, scored on steps 500–1000 of all 1,000 official eval trajectories.",
         "",
         "## Our Variants (11,100 trajs, 50k steps, +pose input)",
         "",

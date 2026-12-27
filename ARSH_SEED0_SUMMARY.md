@@ -1,6 +1,11 @@
 # Memory Maze 9×9 — Seed-0 Preliminary Results Summary
 
-*All numbers below are **seed 0 only** (`50,000` training steps, `11,100` training trajectories, `λ = 0`, 16-frame local window `W = 16`, `k = 8` retrieved frames, 4-step training rollouts `L = 4`; single RTX 3060 Ti 8 GB). Memory Maze seed spread is not yet known; `E` and `Bh` seeds 1–2 are currently running locally.*
+### Bottom line
+- **Large memory headroom:** oracle memory `D` reaches **87.9%** free-run accuracy vs. **78.1%** for no-memory `A` (+9.8 pp raw / +13.6 pp balanced).
+- **Learned content-only picker still lags:** on seed 0, `Bh` gains only **+1.32–1.56 pp raw** over random real picks `E-real` (79.3%), and loses to full-history attention `C` (**81.3%**) and to position-based `Geom-real` (**83.4%**).
+- **Core failure mode:** `Bh`'s retrieval skill on real frames collapses to near chance during free-run imagination — fixing that collapse is the problem we want to work on.
+
+*All numbers below are **seed 0 only** (`50,000` training steps, `11,100` training trajectories, `λ = 0`, 16-frame local window `W = 16`, `k = 8` retrieved frames, 4-step training rollouts `L = 4`; single RTX 3060 Ti 8 GB). Memory Maze seed spread is not yet known; `E` (for `E-real`) and `Bh` seeds 1–2 are currently running locally.*
 
 ---
 
@@ -24,7 +29,7 @@ Five 100-step free-run rollouts per episode (`t0 = 500..900`; 5,000 rollouts tot
 | **Geom-real** (`Geom`, real `< t0` only)* | 87.26 / 83.80 | 83.84 / 79.42 | 82.97 / 78.21 | 82.73 / 77.96 | **83.41 / 78.82** | 83.7 / 83.3 | 0.454 |
 | **D** (Oracle visibility ceiling) | 89.07 / 86.18 | 88.06 / 85.07 | 87.82 / 84.68 | 87.72 / 84.65 | **87.93 / 84.87** | 88.1 / 87.9 | 0.577 |
 | *Baseline: always free* | — | — | — | — | *72.8 / 50.0* | — | — |
-| *Baseline: static tile prior* | — | — | — | — | ***83.2** / —* | — | — |
+| *Baseline: static tile prior* | *83.18 / 77.58* | *83.07 / 77.47* | *83.23 / 77.67* | *83.13 / 77.52* | ***83.2 / 77.6*** | — | — |
 
 *\*`Geom` is a non-learned geometric baseline that uses exact agent position and heading at every step (no maze layout) to select overlapping camera frustums — privileged pose information that the content-only pickers (`Bc`, `Bh`) are not allowed to use in their query/key scorer. Note also that in this initial sweep, pose still enters window and memory tokens (`X`, `mtok`) for all variants; a fully pose-free (`F1`) control is queued for the cluster stage.*
 
@@ -32,28 +37,29 @@ Five 100-step free-run rollouts per episode (`t0 = 500..900`; 5,000 rollouts tot
 
 ## 2. Key Takeaways (Honest Assessment, Seed 0 Only)
 
-1. **Static prior reality check:** On seed 0, **every learned model — including full-history attention `C` (81.29%) — remains below the static tile prior (83.2%)**. `Geom-real` (**83.41%**) vs. the static prior (**83.2%**) is a **tie on one seed** (not a win); oracle `D` (**87.93%**) is the only model clearly above it.
-2. **Retrieval quality is the primary bottleneck:** Oracle `D` beats no-memory `A` by **+9.8 pp raw / +13.6 pp balanced**, and beats full-history `C` by **+6.64 pp raw / +8.66 pp balanced**. Keeping retrieval drift-free with exact pose+FOV (`Geom-real`) closes **about one third** of the gap from `C` toward `D` (**+2.12 of 6.64 pp raw**; **+2.61 of 8.66 pp balanced**), confirming that cleaner memory selection helps even over full attention once rollouts run long.
-3. **Why the learned content picker stalls — imagination query drift + imagined-key self-attraction (102-rollout rank diagnostic):**
-   - `B` and `Bh` beat `E-real` (`79.28%`) by `> 1 pp` on seed 0 (`B`: `+1.38 pp` normal / `+1.43 pp` real-only; `Bh`: `+1.32 pp` normal / `+1.56 pp` real-only; balanced `+2.54 / +2.87 pp`; single seed, spread not yet known).
-   - With real frames (teacher-forced), soft-to-hard content-only **`Bh` outperforms pose-based `B`** (**62.7%** vs. **56.7%** tie-aware Top-8 hit rate; median rank **4** vs. **6**; exact random chance **14.2%**, empirical `E` **13.7–14.0%**).
-   - During free-run imagination, `Bh` beats `B` only for the first `~15–20` steps, then **collapses to roughly chance by `~h 60`** (**8.8%** at `h 100`), with **53.4%** of its `h 51–100` tied-misses picking its own imagined frames (`Bh-real` improves to **27.7%** overall FR Top-8 and **12.7%** at `h 100`, while pose-anchored `B` stays ~2× chance at **20.6%**). Training currently rolls out only `L = 4 < W = 16` steps, so the scorer rarely trains on drifted queries.
+1. **Static prior reality check:** On seed 0, **every learned model — including full-history attention `C` (81.29% raw / 76.21% bal) — remains below the static tile prior (83.15% raw / 77.56% bal)**. `Geom-real` (**83.41%** raw) vs. the static prior (**83.15%** raw) is a **tie on one seed** (not a win; +1.26 pp on balanced accuracy); oracle `D` (**87.93% / 84.87%**) is the only model clearly above it.
+2. **Full-history `C` beats every learned picker; retrieval quality is the bottleneck:** Full-history attention **`C` (`81.29%` raw / `76.21%` bal) beats `B` (`80.66% / 75.94%`), `B-real` (`80.72% / 75.97%`), `Bh` (`80.60% / 75.70%`), and `Bh-real` (`80.85% / 76.02%`)**. Meanwhile, oracle `D` beats `C` by **+6.64 pp raw / +8.66 pp balanced**, and drift-free `Geom-real` closes **about one third** of the gap from `C` toward `D` (**+2.12 of 6.64 pp raw**; **+2.61 of 8.66 pp balanced**).
+3. **Why the learned content picker stalls — imagination query drift + imagined-key self-attraction (102-rollout tie-aware Top-8 rank diagnostic):**
+   - `B` and `Bh` beat `E-real` (`79.28%` raw / `73.16%` bal) by `> 1 pp` on seed 0: **`B` `+1.38 / +1.43` (normal / real-only, raw pp)** and **`Bh` `+1.32 / +1.56` (normal / real-only, raw pp)** (`Bh` balanced `+2.54 / +2.87` normal / real-only pp; single seed, spread not yet known).
+   - **Teacher-forced (`TF h 1–100`, real frames):** soft-to-hard content-only **`Bh` beats pose-based `B`** (**62.7%** vs. **56.7%** tie-aware Top-8 recall; median rank **4** vs. **6**; exact random chance **14.2%**, empirical `E` **13.7%**).
+   - **Free-run (`FR`, imagined frames):** `Bh` beats `B` only for the first `~15–20` steps (`FR h 1–10`: `54.5%` vs. `53.0%`), then collapses to roughly chance by `~h 60` (**`FR h 1–100`: `22.9%`**, **`FR h 51–100`: `10.8%`** vs. `13.4%` chance [`0.81×`], **`FR h = 100`: `8.8%`** vs. `11.8%` chance), with **53.4%** of its `FR h 51–100` tied-misses picking its own imagined frames. Restricting candidates to real frames (`Bh-real`) helps overall (**`FR h 1–100`: `27.7%`** vs. `15.2%` chance) but still degrades strongly at late horizons (**`FR h 51–100`: `18.8%`** vs. `15.1%` chance [`1.24×`]; **`FR h = 100`: `12.7%`** vs. `13.8%` chance), whereas pose-anchored `B` stays ~2× chance at late horizons (**`FR h 1–100`: `32.1%`**, **`FR h 51–100`: `27.4%`** vs. `13.4%` chance [`2.05×`], **`FR h = 100`: `20.6%`**). Training currently imagines only `L = 4 < W = 16` steps, so the scorer rarely sees drifted queries.
 
 ---
 
 ## 3. Official Offline MapProbe — Under Investigation
 
-Our audit of the offline Memory Maze MapProbe (`4 × 1024` MLP) identified two bugs in our initial probe training script:
-1. **Loss-scale drowning on a shared trunk:** wall BCE (averaged over 81 cells, `~0.44`) was summed directly with unmasked object MSE (`~24.0 → 12.5`) on one shared trunk, creating a **~27× gradient-norm imbalance** that froze the walls head near the constant map while fitting objects.
-2. **Premature early stop:** the validation plateau rule halted training at **6,000 steps** (the earliest checkable step) before the walls head broke out of the constant saddle.
+Our audit of the offline Memory Maze MapProbe (`4 × 1024` MLP) found two bugs in our initial probe training:
+1. **Loss-scale drowning on a shared trunk:** wall BCE (averaged over 81 cells, `~0.44`) was summed directly with object MSE (`~24.0 → 12.5`) on one shared trunk, creating a **~27× gradient-norm imbalance** that froze the walls head near the constant map.
+2. **Premature early stop:** the plateau rule halted training at **6,000 steps** before walls broke out of the constant saddle.
 
-The probe forward/target/eval pipeline itself passes a CPU known-answer check (**98.1%** walls accuracy when given the true map; **~80.8%** Constant baseline on random noise). MapProbe numbers are therefore withheld here; a corrected probe (separate walls/objects MLPs matching `pydreamer`, fixed training step budget, and natural raw 3×360 GRU states for `G`) is implemented on the `next-steps` branch and will be re-run before reporting any MapProbe comparison alongside Memory Maze Table 4 / S4WM Table 6 (with training-budget, trajectory-count, and pose-input caveats noted).
+The probe pipeline itself passes a CPU known-answer check (**98.1%** walls accuracy with the true map; **~Constant** on noise). MapProbe numbers are withheld here; a fixed probe matching the paper's offline protocol (`arXiv:2210.13383`: separate `4 × 1024` LN+ELU walls/objects MLPs, `Adam 3e-4`, no pose in objects probe, fixed step budget, raw 3×360 GRU states for `G`) is ready on `next-steps` and will be re-run before reporting them.
 
 ---
 
-## 4. Next Steps & Cluster GPU Request
+## 4. Research Question & Next Steps
 
-- **Running now locally (finishing ~29 Dec):** `E` and `Bh` seeds 1–2 (`λ = 0`, `L = 4`) to measure 3-seed paired spread (`Bh` vs. `E-real`).
-- **Prepared for 48 GB / 80 GB GPUs (`next-steps` branch, setup + run scripts ready):**
+- **Research question:** *Why does a learned content picker stop helping once the model imagines instead of sees, and what makes it keep working?*
+- **Running locally (~29 Dec):** `E-real` (evaluated on `E` checkpoints) and `Bh` seeds 1–2 (`λ = 0`, `L = 4`) to measure 3-seed paired spread (`Bh` vs. `E-real`).
+- **Prepared for 48 GB / 80 GB GPUs (`next-steps` branch):**
   1. **Zero-training drift-mitigation eval** on `Bh s0–s2` (disjoint `TUNE=100 / VERDICT=400 / TEST=1,000` split: `NormBank + Div-MMR`, `Prefix-TTT`, `Tape-Bayes` vs. `Bh-real` and `E-div-real`).
-  2. **Longer training rollouts (`L = 32 > W = 16`)** across all six variants (`A, E, Bh, C, D, Geom`) with pre-rollout real-only candidate masking (`j < s`) and a locked `λ ∈ {0, 0.01}` validation screen, followed by `Drift-Distill` and the fully pose-free (`F1`) control.
+  2. **Longer training rollouts (`L = 32 > W = 16`)** across all six variants (`A, E-real, Bh, C, D, Geom`) with pre-rollout real-only candidate masking (`j < s`) and a locked `λ ∈ {0, 0.01}` validation screen, followed by `Drift-Distill` and the fully pose-free (`F1`) control.

@@ -7,23 +7,28 @@
      evaluated on predicted z-hat during free-run (t0 = 500..900).
 
 2. Official Memory Maze offline map probe (fixed separate-MLP design, fixed step budget):
-   Verified against official `jurgisp/pydreamer` source:
-     - Separate wall and object MLPs (`pydreamer/models/probes.py:15-21`: `MapGoalsProbe` holds separate
-       `MapProbeHead` and `GoalsProbe` — ZERO shared trunk, eliminating the ~27x grad drowning bug).
-     - Walls loss: summed BCE over all 81 cells, averaged over batch (mathematically equivalent to
-       `pydreamer/models/decoders.py:224-225` `CatImageDecoder.loss` `loss.sum(dim=[-1, -2])`).
+   Matched to the Memory Maze paper offline probing protocol (arXiv:2210.13383, Sec. 2.3 & Table `hparams_probe`)
+   and verified against official `jurgisp/pydreamer` source where the paper is silent:
+     - Architecture: TWO separate 4-hidden-layer x 1024 MLPs with LayerNorm (eps=1e-3) + ELU activation
+       (paper Sec. 2.3 & Table `hparams_probe`: 4x1024 LN eps=1e-3 + ELU; separate Walls vs Objects probes;
+       matches `pydreamer/models/probes.py:15-21` separate `MapProbeHead` and `GoalsProbe`).
+     - Walls loss: summed BCE over all 81 binary cells, averaged over batch (`maze_layout` is 2-class binary
+       per paper Table `dataset_keys`; mathematically identical to `pydreamer/models/decoders.py:220-225`
+       `CatImageDecoder.loss` `loss.sum(dim=[-1, -2])`).
      - Object loss: `0.5 * ((pred - targets_vec) ** 2).sum(dim=(-1, -2)).mean()` (`pydreamer/models/decoders.py:302-309`
-       `DenseNormalDecoder.loss`), evaluated via mean per-object squared Euclidean distance (`probes.py:111-116`).
+       `DenseNormalDecoder.loss`), evaluated via mean per-object squared Euclidean distance (`probes.py:113-115`).
+     - Optimizer: `Adam(lr=3e-4, eps=1e-5)` (explicitly specified in paper Table `hparams_probe`).
+     - Pose input:
+         * WallsProbe always concatenates normalized 4-d pose `[x/9*2-1, y/9*2-1, dx, dy]`
+           (paper Sec. 2.3 & `pydreamer/models/probes.py:20,52-54` `MapProbeHead(state_dim + 4)`).
+         * ObjectsProbe takes state ONLY (`obj_probe_pose=False` by default, matching `pydreamer/models/probes.py:21,90-92`
+           `GoalsProbe(state_dim)` and paper Table 4 Constant=23.9 / VAE=17.2).
      - Natural state per model:
          * Window/retrieval models (A, B, Bc, Bh, D, E, Geom) and C: `[h_t, z_t]` (DM + DZ = 448).
          * GRU baseline (G): full raw 3-layer GRU hidden states `[gru_h0, gru_h1, gru_h2]` (3 * 360 = 1080)
            concatenated with `z_t` (256) = 1336-d.
-     - Pose input:
-         * WallsProbe always concatenates normalized 4-d pose `[x/9*2-1, y/9*2-1, dx, dy]`
-           (matches `pydreamer/models/probes.py:20,52-54` `MapProbeHead(state_dim + 4)`).
-         * ObjectsProbe exposes `obj_probe_pose` (default True = current behavior; set `--no_obj_probe_pose`
-           once approved to match `pydreamer/models/probes.py:21,90-92` `GoalsProbe(state_dim)` without pose).
-     - Fixed training budget (identical step count for every model; no plateau early stop).
+     - Evaluation: steps 500-1000 of all 1,000 official eval trajectories (paper Sec. 2.3 & Table `probing_summary`).
+     - Training length: fixed step budget identical for every model (no plateau early stop; default 50k pending pilot).
 
 Usage:
   python -m pilot_mm.probes zprobe runs_mm/mm_B_s0 --out results/mm_zprobe/mm_B_s0.json
@@ -113,16 +118,17 @@ def zprobe_loss(probe, z, pose, wall, vis, obj, vec):
 
 
 def _make_probe_mlp(in_dim: int, hid: int, n_layers: int) -> nn.Sequential:
+    """Official Memory Maze offline probe MLP: 4x1024, LayerNorm(eps=1e-3), ELU (arXiv:2210.13383 Table hparams_probe)."""
     layers = []
     d = in_dim
     for _ in range(n_layers):
-        layers += [nn.Linear(d, hid), nn.LayerNorm(hid, eps=1e-3), nn.SiLU()]
+        layers += [nn.Linear(d, hid), nn.LayerNorm(hid, eps=1e-3), nn.ELU()]
         d = hid
     return nn.Sequential(*layers)
 
 
 class WallsProbe(nn.Module):
-    """Dedicated 4x1024 LN+SiLU walls MLP: [state, norm_pose] -> 81 wall logits (no shared trunk with objects)."""
+    """Dedicated 4x1024 LN+ELU walls MLP: [state, norm_pose] -> 81 wall logits (no shared trunk with objects)."""
 
     def __init__(self, state_dim=DM + DZ, hid=1024, n_layers=4):
         super().__init__()
@@ -137,9 +143,9 @@ class WallsProbe(nn.Module):
 
 
 class ObjectsProbe(nn.Module):
-    """Dedicated 4x1024 LN+SiLU objects MLP: state (+ optional pose) -> [3, 2] agent-centric target vectors."""
+    """Dedicated 4x1024 LN+ELU objects MLP: state (no pose by default, matching pydreamer GoalsProbe) -> [3, 2]."""
 
-    def __init__(self, state_dim=DM + DZ, hid=1024, n_layers=4, use_pose: bool = True):
+    def __init__(self, state_dim=DM + DZ, hid=1024, n_layers=4, use_pose: bool = False):
         super().__init__()
         self.state_dim = state_dim
         self.use_pose = bool(use_pose)
@@ -159,12 +165,12 @@ class ObjectsProbe(nn.Module):
 
 
 class MapProbe(nn.Module):
-    """Container holding two completely separate MLPs: WallsProbe + ObjectsProbe (zero shared weights).
+    """Container holding two completely separate 4x1024 LN+ELU MLPs: WallsProbe + ObjectsProbe (zero shared weights).
 
-    Mirrors `pydreamer/models/probes.py:MapGoalsProbe` (separate `map_probe` and `goals_probe`).
+    Mirrors `pydreamer/models/probes.py:MapGoalsProbe` (separate `map_probe` with pose, `goals_probe` without pose).
     """
 
-    def __init__(self, state_dim=DM + DZ, hid=1024, n_layers=4, obj_probe_pose: bool = True):
+    def __init__(self, state_dim=DM + DZ, hid=1024, n_layers=4, obj_probe_pose: bool = False):
         super().__init__()
         self.state_dim = state_dim
         self.obj_probe_pose = bool(obj_probe_pose)
@@ -405,13 +411,13 @@ def eval_mapprobe_pool(probe, pool, dev, bs=1024):
 
 def train_mapprobe_fixed(
     tr_pool, val_pool, dev,
-    steps: int = 30000,
+    steps: int = 50000,
     bs: int = 256,
     eval_every: int = 2000,
     lr: float = 3e-4,
     hid: int = 1024,
     n_layers: int = 4,
-    obj_probe_pose: bool = True,
+    obj_probe_pose: bool = False,
     seed: int = 0,
 ):
     """Train separate WallsProbe and ObjectsProbe for an identical fixed step budget (no plateau early stop)."""
@@ -519,8 +525,8 @@ def eval_mapprobe_trajs(model, probe, eval_data, eval_lab, indices, dev, eval_lo
 
 def train_and_eval_mapprobe(
     model, train_data, train_lab, val_data, val_lab, eval_data, eval_lab, dev,
-    max_steps=30000, bs=256, per_traj=64, eval_every=2000, eval_lo=500,
-    eval_groups=None, obj_probe_pose=True, seed=0,
+    max_steps=50000, bs=256, per_traj=64, eval_every=2000, eval_lo=500,
+    eval_groups=None, obj_probe_pose=False, seed=0,
 ):
     """End-to-end cached MapProbe training with fixed step budget + evaluation on all/seen/unseen eval episodes."""
     tr_pool = extract_state_pool(model, train_data, train_lab, dev, per_traj=per_traj, lo=0, seed=seed)
@@ -571,13 +577,13 @@ def main():
     ap.add_argument("cmd", choices=["zprobe", "mapprobe"])
     ap.add_argument("run")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--steps", type=int, default=30000,
-                    help="zprobe steps (default 10000 if set) or mapprobe fixed training budget (identical across models)")
+    ap.add_argument("--steps", type=int, default=50000,
+                    help="zprobe steps (default 10000 if unset) or mapprobe fixed training budget (identical across models)")
     ap.add_argument("--eval_every", type=int, default=2000)
     ap.add_argument("--per_traj", type=int, default=64)
     ap.add_argument("--n_eval", type=int, default=None)
-    ap.add_argument("--obj_probe_pose", action=argparse.BooleanOptionalAction, default=True,
-                    help="include pose in ObjectsProbe (default True until user approves matching pydreamer False)")
+    ap.add_argument("--obj_probe_pose", action=argparse.BooleanOptionalAction, default=False,
+                    help="include pose in ObjectsProbe (default False, matching pydreamer GoalsProbe & paper Table 4)")
     ap.add_argument("--dev", default="cuda")
     a = ap.parse_args()
     dev = torch.device(a.dev)
@@ -590,7 +596,7 @@ def main():
     ev_lab = ds.load_labels(ev_names, "eval", keys=("vis", "layout", "targets_pos", "targets_vec"))
     if a.cmd == "zprobe":
         timg, tmeta, _ = load_pool("train", dev)
-        zsteps = a.steps if a.steps != 30000 else 10000
+        zsteps = a.steps if a.steps != 50000 else 10000
         probe = train_zprobe(m, timg, tmeta, dev, steps=zsteps)
         fr = eval_zprobe_freerun(m, probe, ev_data, ev_lab, list(range(len(ev_names))), dev)
         res = {"run": name, "variant": variant, "probe_steps": zsteps, "n_eval": len(ev_names),
@@ -615,7 +621,8 @@ def main():
             "n_train_traj": len(man["train"]),
             "n_val_traj": len(man["val"]),
             "n_eval": len(ev_names),
-            "probe_arch": "separate_4x1024_LN_SiLU_walls_and_objects",
+            "probe_arch": "separate_4x1024_LN_ELU_walls_and_objects",
+            "optimizer": "Adam(lr=3e-4, eps=1e-5)",
             "state": sdesc,
             "state_dim": sdim,
             "walls_probe_pose": True,

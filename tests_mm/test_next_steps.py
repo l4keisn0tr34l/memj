@@ -407,11 +407,14 @@ def test_fixed_mapprobe_separate_trunks_natural_state_and_known_answer():
     from pilot_mm import dataset as ds
     from pilot_mm.probes import MapProbe, natural_state_dim, train_mapprobe_fixed, eval_mapprobe_pool, extract_state_pool
 
-    # 1. Zero shared parameters between walls_probe and obj_probe
+    # 1. Zero shared parameters between walls_probe and obj_probe + ELU + ObjectsProbe without pose
     mp = MapProbe(state_dim=448, hid=64, n_layers=2)
     w_ids = {id(p) for p in mp.walls_probe.parameters()}
     o_ids = {id(p) for p in mp.obj_probe.parameters()}
     assert not (w_ids & o_ids), "WallsProbe and ObjectsProbe must share zero parameters"
+    assert any(isinstance(m, torch.nn.ELU) for m in mp.modules())
+    assert mp.obj_probe.use_pose is False and mp.obj_probe.net[0].in_features == 448
+    assert mp.walls_probe.net[0].in_features == 452
 
     # 2. Natural state dimensions: G = 3*360 + 256 = 1336; window/C = 192 + 256 = 448
     m_g = MMWorldModel("G", W=16, k=8, lm=0.0).eval()

@@ -124,9 +124,10 @@ def test_zprobe_and_mapprobe_end_to_end_cpu():
     dev = torch.device("cpu")
     data = _DummyTrajData(n=2, T=40, seed=7)
     lab = _dummy_lab(n=2, T=40, seed=7)
-    # Verify SiLU activation in MapProbe
+    # Verify ELU activation in MapProbe (arXiv:2210.13383 Table hparams_probe)
     mp = MapProbe()
-    assert any(isinstance(m, torch.nn.SiLU) for m in mp.modules())
+    assert any(isinstance(m, torch.nn.ELU) for m in mp.modules())
+    assert mp.obj_probe.use_pose is False
     # Build tiny in-memory frame pool matching load_pool format
     timg = np.random.default_rng(7).integers(0, 256, size=(16, 64, 64, 3), dtype=np.uint8)
     tmeta = {
