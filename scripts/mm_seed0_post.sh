@@ -17,11 +17,11 @@ PY=.venv/bin/python
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 JUDGE=$($PY -c "import json; print(json.load(open('runs_mm/judge_selected.json'))['path'])")
 
-# 0. Backfill test_eval for mm_A_s0 and mm_B_s0 if missing balanced-accuracy / retrieval metrics
+# 0. Backfill test_eval for mm_A_s0 and mm_B_s0 if missing balanced-accuracy / retrieval metrics (or B-real for B)
 for v in A B; do
   [ -f logs/OVERNIGHT_HALT ] && echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] HALT: logs/OVERNIGHT_HALT present" && exit 1
   jf="results/mm_test/mm_${v}_s0.json"
-  need=$($PY -c "import json, os; p='$jf'; print(int((not os.path.exists(p)) or ('wall_rec_all_h1_100' not in json.load(open(p)).get('freerun', {}).get('all', {}))))")
+  need=$($PY -c "import json, os; p='$jf'; v='$v'; d=json.load(open(p)) if os.path.exists(p) else {}; print(int((not os.path.exists(p)) or ('wall_rec_all_h1_100' not in d.get('freerun', {}).get('all', {})) or (v == 'B' and 'freerun_real_only' not in d)))")
   if [ "$need" = "1" ] && [ -f "runs_mm/mm_${v}_s0/ckpt_final.pt" ]; then
     echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] backfill test_eval mm_${v}_s0" | tee -a logs/mm_seed0_post.log
     $PY -m pilot_mm.test_eval "runs_mm/mm_${v}_s0" --judge "$JUDGE" --out results/mm_test >> "logs/runs_mm/mm_${v}_s0.backfill.log" 2>&1

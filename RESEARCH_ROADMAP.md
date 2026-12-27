@@ -10,7 +10,7 @@
 
 - **Immediate milestone (for Arsh):** Clean, defensible, unconfounded **Memory Maze 9×9** preliminary results showing selective latent retrieval works on a standard 3D benchmark—with exact constant/prior baselines, class-balanced metrics, retrieval diagnostics (`frac_real`, `joint_cov`), and blur-free `ZProbe`—to unlock 48/80 GB cluster GPUs and finalize the target angle.
 - **Core publishable scientific problem (ICLR Workshop → IROS / ICML):**
-  > **Content-only (pose-free) selective latent retrieval that survives free-running distribution shift**—and cleanly separating **anti-drift anchoring** (`E-real`) from **true content recall**.
+  > **Content-only selective latent retrieval (no pose in query/key) that survives free-running distribution shift**—and cleanly separating **anti-drift anchoring** (`E-real`) from **true content recall**.
 - **Why this is the right contribution (literature check):**
   - Pose/coordinate-indexed external memory retrieval (`B`) is already well-covered by recent spatial-memory world models (e.g., *WorldMem*, *Learning-to-Retrieve / L2R*, *HLA-WM*, *McCast*, *Memory Forcing*). It is our **pipeline check and upper reference**, not our novelty claim.
   - Meanwhile, two genuinely under-solved scientific phenomena emerged directly from our controlled evidence:
@@ -25,8 +25,8 @@ Every hypothesis below is grounded in verified diagnostic measurements and speci
 
 ### H1 — Attention-Distilled Content Retrieval (Solving Flat Scores Without Oracles)
 - **Observation (`results/retrieval_nopose.md`):** Even after `Bh`'s soft phase (0–20%), content scorer scores remain nearly flat (`entropy = 0.89`, `top-1 prob = 0.034`, vs `B`'s `0.264` and `0.496`).
-- **Mechanism (discovered in `pilot/models.py:255`):** In `Bh`'s soft phase, the predictor's multi-layer cross-attention (`xattn`) attends to all `T` memory tokens `mtok = mem_z(z_j) + pose(p_j) + age`. Because `xattn` can route directly via `pose(p_j)` inside `mtok`, the task gradient pushing the pose-free scorer `mem_bias` to sharpen vanishes!
-- **Proposed method (zero oracle):** During the soft phase (or via a soft auxiliary branch), compute the predictor's own cross-attention distribution `α_xattn(t, j)` (averaged across heads/layers, stop-gradient) and distill it into the pose-free content scorer `p_scorer(j | z_t, a_t)` via `KL(sg(α_xattn) || p_scorer)`.
+- **Mechanism (discovered in `pilot/models.py:255`):** In `Bh`'s soft phase, the predictor's multi-layer cross-attention (`xattn`) attends to all `T` memory tokens `mtok = mem_z(z_j) + pose(p_j) + age`. Because `xattn` can route directly via `pose(p_j)` inside `mtok`, the task gradient pushing the content-only scorer `mem_bias` (no pose in query/key) to sharpen vanishes!
+- **Proposed method (zero oracle):** During the soft phase (or via a soft auxiliary branch), compute the predictor's own cross-attention distribution `α_xattn(t, j)` (averaged across heads/layers, stop-gradient) and distill it into the content-only scorer `p_scorer(j | z_t, a_t)` (no pose in query/key) via `KL(sg(α_xattn) || p_scorer)`.
 - **Competing explanation:** Maybe `xattn` itself is flat, or maybe `qnet/knet` lacks capacity to separate visual keys without multi-step context (`win` query).
 - **Minimum test (grid, ~3 h for 3 seeds):** `Bh` vs `Bh + xattn→scorer KL` (teacher-forced only). Success criterion: beats `Bh` (`47.2%`) and `E-real` (`42.0%`), sharpens scorer entropy from `~0.89` toward `< 0.50`, and increases TF/FR joint coverage.
 

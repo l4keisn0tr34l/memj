@@ -11,7 +11,9 @@ import numpy as np
 
 ORDER = ["A", "B", "D", "Geom", "Bc", "Bh", "E", "C", "G"]
 NAMES = {"A": "A window", "B": "B learned (pose)", "D": "D oracle", "Geom": "Geom frustum (pose+FOV)",
-         "Bc": "B without pose", "Bh": "Bh soft-to-hard", "E": "E random", "C": "C full history", "G": "G GRU"}
+         "Bc": "Bc content-only scorer (no pose in query/key)",
+         "Bh": "Bh content-only scorer, soft-to-hard (no pose in query/key)",
+         "E": "E random", "C": "C full history", "G": "G GRU"}
 R = {}
 for f in sorted(glob.glob("results/mm_test/mm_*_s[0-9].json")):
     d = json.load(open(f))
@@ -146,56 +148,73 @@ if ro:
                 verdict_str = f"No learned picker beats E-real ({100*er0:.2f}%) by >1 pp on seed 0 (single seed; Memory Maze seed spread not yet known)."
             out.append(f"**Seed-0 plain verdict:** {verdict_str}")
 
-        # Per-seed paired comparison: E-real vs Bh (normal and real-only), mean ± paired-diff std, >1 pp verdict
+        # Per-seed paired comparison: E-real vs Bh (normal and real-only; raw & class-balanced), mean ± paired-diff std (ddof=1), >1 pp verdict
         if "Bh" in R:
             paired_seeds = sorted(set(R["Bh"]) & set(R["E"]))
             if paired_seeds:
+                def _bal_val(d, mode="freerun"):
+                    f = d[mode]["all"]
+                    return 50.0 * (f["wall_rec_all_h1_100"] + f["free_rec_all_h1_100"])
+
                 out += [
                     "",
-                    "## Paired E-real vs. Bh across seeds (λ = 0, free-run h 1-100, normal & real-only)",
+                    "## Paired E-real vs. Bh (content-only scorer, no pose in query/key) across seeds (λ = 0, free-run h 1-100)",
                     "",
-                    "| seed | E normal (%) | E-real (%) | Bh normal (%) | Δ(Bh normal − E-real) (pp) | Bh real-only (%) | Δ(Bh real-only − E-real) (pp) |",
-                    "|---|---:|---:|---:|---:|---:|---:|",
+                    "| seed | E-real raw (%) | Bh normal raw (%) | Δ raw normal (pp) | Bh real-only raw (%) | Δ raw real-only (pp) | E-real bal (%) | Bh normal bal (%) | Δ bal normal (pp) | Bh real-only bal (%) | Δ bal real-only (pp) |",
+                    "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
                 ]
-                e_norms, e_reals, bh_norms, bh_reals, d_norms, d_reals = [], [], [], [], [], []
+                e_reals, bh_norms, bh_reals, d_norms, d_reals = [], [], [], [], []
+                eb_reals, bhb_norms, bhb_reals, db_norms, db_reals = [], [], [], [], []
                 for s in paired_seeds:
-                    en = 100.0 * R["E"][s]["freerun"]["all"]["tile_all_h1_100"]
                     er = 100.0 * R["E"][s]["freerun_real_only"]["all"]["tile_all_h1_100"]
                     bn = 100.0 * R["Bh"][s]["freerun"]["all"]["tile_all_h1_100"]
                     br = 100.0 * R["Bh"][s]["freerun_real_only"]["all"]["tile_all_h1_100"]
                     dn, dr = bn - er, br - er
-                    e_norms.append(en); e_reals.append(er)
-                    bh_norms.append(bn); bh_reals.append(br)
+                    ebr = _bal_val(R["E"][s], "freerun_real_only")
+                    bbn = _bal_val(R["Bh"][s], "freerun")
+                    bbr = _bal_val(R["Bh"][s], "freerun_real_only")
+                    dbn, dbr = bbn - ebr, bbr - ebr
+                    e_reals.append(er); bh_norms.append(bn); bh_reals.append(br)
                     d_norms.append(dn); d_reals.append(dr)
-                    out.append(f"| {s} | {en:.2f} | {er:.2f} | {bn:.2f} | {dn:+.2f} | {br:.2f} | {dr:+.2f} |")
+                    eb_reals.append(ebr); bhb_norms.append(bbn); bhb_reals.append(bbr)
+                    db_norms.append(dbn); db_reals.append(dbr)
+                    out.append(
+                        f"| {s} | {er:.2f} | {bn:.2f} | {dn:+.2f} | {br:.2f} | {dr:+.2f} | "
+                        f"{ebr:.2f} | {bbn:.2f} | {dbn:+.2f} | {bbr:.2f} | {dbr:+.2f} |"
+                    )
                 dn_a, dr_a = np.array(d_norms), np.array(d_reals)
+                dbn_a, dbr_a = np.array(db_norms), np.array(db_reals)
                 if len(paired_seeds) >= 2:
                     sn_s, sr_s = float(dn_a.std(ddof=1)), float(dr_a.std(ddof=1))
-                    sn_p, sr_p = float(dn_a.std(ddof=0)), float(dr_a.std(ddof=0))
+                    sbn_s, sbr_s = float(dbn_a.std(ddof=1)), float(dbr_a.std(ddof=1))
                     out.append(
-                        f"| **Mean ± paired std (ddof=1)** | {np.mean(e_norms):.2f} | {np.mean(e_reals):.2f} | "
-                        f"{np.mean(bh_norms):.2f} | **{dn_a.mean():+.2f} ± {sn_s:.2f}** | "
-                        f"{np.mean(bh_reals):.2f} | **{dr_a.mean():+.2f} ± {sr_s:.2f}** |"
+                        f"| **Mean ± paired std (ddof=1)** | {np.mean(e_reals):.2f} | {np.mean(bh_norms):.2f} | "
+                        f"**{dn_a.mean():+.2f} ± {sn_s:.2f}** | {np.mean(bh_reals):.2f} | **{dr_a.mean():+.2f} ± {sr_s:.2f}** | "
+                        f"{np.mean(eb_reals):.2f} | {np.mean(bhb_norms):.2f} | **{dbn_a.mean():+.2f} ± {sbn_s:.2f}** | "
+                        f"{np.mean(bhb_reals):.2f} | **{dbr_a.mean():+.2f} ± {sbr_s:.2f}** |"
                     )
                     out.append("")
                     all_gt1_n = bool((dn_a > 1.0).all())
                     all_gt1_r = bool((dr_a > 1.0).all())
                     n_lbl = f"{len(paired_seeds)} seeds ({','.join(map(str, paired_seeds))})" + (" — complete" if len(paired_seeds) == 3 else " — partial, needs 3 seeds")
                     out.append(
-                        f"**Paired E-real vs. Bh >1 pp verdict ({n_lbl}):** "
-                        f"Bh normal = `{dn_a.mean():+.2f} ± {sn_s:.2f} pp` (ddof=0: `±{sn_p:.2f} pp`; >1 pp in all seeds: {'YES' if all_gt1_n else 'NO'}); "
-                        f"Bh real-only = `{dr_a.mean():+.2f} ± {sr_s:.2f} pp` (ddof=0: `±{sr_p:.2f} pp`; >1 pp in all seeds: {'YES' if all_gt1_r else 'NO'})."
+                        f"**Paired E-real vs. Bh >1 pp verdict ({n_lbl}, ddof=1):** "
+                        f"raw Bh normal = `{dn_a.mean():+.2f} ± {sn_s:.2f} pp` (>1 pp in all seeds: {'YES' if all_gt1_n else 'NO'}), "
+                        f"raw Bh real-only = `{dr_a.mean():+.2f} ± {sr_s:.2f} pp` (>1 pp in all seeds: {'YES' if all_gt1_r else 'NO'}); "
+                        f"balanced Bh normal = `{dbn_a.mean():+.2f} ± {sbn_s:.2f} pp`, "
+                        f"balanced Bh real-only = `{dbr_a.mean():+.2f} ± {sbr_s:.2f} pp`."
                     )
                 else:
                     out.append("")
                     out.append(
                         f"**Paired E-real vs. Bh >1 pp verdict (seed 0 only):** "
-                        f"Bh normal = `{dn_a[0]:+.2f} pp`, Bh real-only = `{dr_a[0]:+.2f} pp` "
+                        f"raw Bh normal = `{dn_a[0]:+.2f} pp`, raw Bh real-only = `{dr_a[0]:+.2f} pp`; "
+                        f"balanced Bh normal = `{dbn_a[0]:+.2f} pp`, balanced Bh real-only = `{dbr_a[0]:+.2f} pp` "
                         f"(single seed; Memory Maze seed spread not yet known)."
                     )
 
-        out += ["", "Success bar for the variants without pose (Bc, Bh): beat E-real on free-run accuracy (1-100) in "
-                "every seed by more than the seed spread (std of the per-seed paired differences X - E-real).", ""]
+        out += ["", "Success bar for the content-only scorer variants (Bc, Bh; no pose in query/key): beat E-real on free-run accuracy (1-100) in "
+                "every seed by more than the seed spread (sample std, ddof=1, of the per-seed paired differences X - E-real).", ""]
         for x in ("Bc", "Bh"):
             if x not in R:
                 continue
@@ -203,22 +222,22 @@ if ro:
             if not ss:
                 continue
             d = np.array([R[x][s]["freerun"]["all"]["tile_all_h1_100"] - R["E"][s]["freerun_real_only"]["all"]["tile_all_h1_100"] for s in ss])
-            spread = d.std() if len(d) > 1 else float("nan")
+            spread = float(d.std(ddof=1)) if len(d) > 1 else float("nan")
             ok = len(d) == 3 and bool((d > spread).all())
             out.append(f"- {NAMES[x]} - E-real per seed ({','.join(map(str, ss))}): " + ", ".join(f"{100 * z:+.1f}" for z in d)
-                       + f" pp; spread {100 * spread:.2f} pp; meets the bar: " + ("yes" if ok else "no" if len(d) == 3 else "not yet (needs 3 seeds)"))
+                       + f" pp; spread (ddof=1) {100 * spread:.2f} pp; meets the bar: " + ("yes" if ok else "no" if len(d) == 3 else "not yet (needs 3 seeds)"))
 
 rk_specs = [
     ("B learned (pose)", "results/mm_picker_diag/mm_B_s0_tf_vs_fr.json"),
-    ("B without pose", "results/mm_picker_diag/mm_Bc_s0_tf_vs_fr.json"),
-    ("Bh soft-to-hard", "results/mm_picker_diag/mm_Bh_s0_tf_vs_fr.json"),
-    ("Bh soft-to-hard (real-only)", "results/mm_picker_diag/mm_Bh_s0_real_only_tf_vs_fr.json"),
+    ("Bc content-only scorer (no pose in query/key)", "results/mm_picker_diag/mm_Bc_s0_tf_vs_fr.json"),
+    ("Bh content-only scorer, soft-to-hard (no pose in query/key)", "results/mm_picker_diag/mm_Bh_s0_tf_vs_fr.json"),
+    ("Bh content-only scorer, soft-to-hard (real-only)", "results/mm_picker_diag/mm_Bh_s0_real_only_tf_vs_fr.json"),
     ("E random (empirical)", "results/mm_picker_diag/mm_E_s0_tf_vs_fr.json"),
 ]
 rk_loaded = [(lbl, json.load(open(p))) for lbl, p in rk_specs if os.path.exists(p)]
 if rk_loaded:
     out += ["", "## Picker rank diagnostic (Seed 0, 102 test rollouts): tie-aware max-coverage & single d_best vs. random chance / E", "",
-            "| variant | TF tie-aware Top-8 / Med | FR tie-aware Top-8 / Med | FR tie-aware h=1 → h=100 | TF single d_best Top-8 / Med | FR single d_best Top-8 / Med | Miss Top-1 imag (h 51-100) |",
+            "| variant | TF tie-aware Top-8 / Med | FR tie-aware Top-8 / Med | FR tie-aware h=1 → h=100 | TF single d_best Top-8 / Med | FR single d_best Top-8 / Med | Tied-miss Top-1 imag (h 51-100) |",
             "|---|---:|---:|---:|---:|---:|---:|"]
     ch_ref = None
     for lbl, d in rk_loaded:
@@ -226,7 +245,10 @@ if rk_loaded:
         tt = d.get("teacher_forced_tied_max_cov_pre_t0", {})
         fs = d["freerun_d_best_pre_t0"]["overall_h1_100"]
         ts = d["teacher_forced_d_best_pre_t0"]["overall_h1_100"]
-        m51 = d["freerun_miss_top1_origin"]["h51_100"]["miss_top1_imag_pct"] * 100
+        if "freerun_tied_miss_top1_origin" in d:
+            m51_str = f"{d['freerun_tied_miss_top1_origin']['h51_100']['miss_top1_imag_pct'] * 100:.1f}%"
+        else:
+            m51_str = f"{d['freerun_miss_top1_origin']['h51_100']['miss_top1_imag_pct'] * 100:.1f}% (single)"
         if ft and tt:
             ft_o, tt_o = ft["overall_h1_100"], tt["overall_h1_100"]
             h1 = ft["by_horizon"]["1"]["pct_top8"] * 100
@@ -239,7 +261,7 @@ if rk_loaded:
         else:
             tied_tf = tied_fr = tied_h = "—"
         out.append(f"| {lbl} | {tied_tf} | {tied_fr} | {tied_h} | "
-                   f"{ts['pct_top8']*100:.1f}% / {ts['median']:.0f} | {fs['pct_top8']*100:.1f}% / {fs['median']:.0f} | {m51:.1f}% |")
+                   f"{ts['pct_top8']*100:.1f}% / {ts['median']:.0f} | {fs['pct_top8']*100:.1f}% / {fs['median']:.0f} | {m51_str} |")
     if ch_ref:
         out.append(f"| *exact random chance (hypergeometric, mean {ch_ref['n_ties']:.1f} ties)* | "
                    f"{ch_ref['tied_top8']*100:.1f}% / E={ch_ref['tied_exp_rank']:.0f} | "

@@ -6,9 +6,23 @@ from __future__ import annotations
 
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import time
+
+MIN_FREE_DISK_GIB = 25.0
+
+
+def _check_free_disk(min_gib: float = MIN_FREE_DISK_GIB) -> str | None:
+    """Return a failure message if /mnt/c (when mounted) or the repo filesystem has < min_gib GiB free."""
+    for label, path in (("C:", "/mnt/c"), ("repo", ".")):
+        if not os.path.exists(path):
+            continue
+        free_gib = shutil.disk_usage(path).free / (1024 ** 3)
+        if free_gib < min_gib:
+            return f"{label} free disk {free_gib:.2f} GiB < {min_gib:.1f} GiB threshold"
+    return None
 
 
 def main():
@@ -59,6 +73,13 @@ def main():
         while pending and len(running) < a.parallel:
             if os.path.exists("logs/OVERNIGHT_HALT"):
                 print(f"[{time.strftime('%H:%M:%S')}] HALTED: logs/OVERNIGHT_HALT present (no new jobs started)", flush=True)
+                pending.clear()
+                break
+            disk_err = _check_free_disk()
+            if disk_err is not None:
+                os.makedirs("logs", exist_ok=True)
+                open("logs/PAUSE_GRID", "a").close()
+                print(f"[{time.strftime('%H:%M:%S')}] HALTED_LOW_DISK: {disk_err}; keeping logs/PAUSE_GRID intact and not starting next job", flush=True)
                 pending.clear()
                 break
             v, s = pending[0]

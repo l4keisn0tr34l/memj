@@ -8,8 +8,9 @@ python -m pilot_mm.test_eval runs_mm/mm_B_s0 [--judge PATH] [--out results/mm_te
   decoded from z-hat and from real z (the z-hat gap), one-step cosine.
 - Every metric for all 1,000 episodes and separately for seen-layout (299) and unseen-layout (701) episodes
   (user, 25 Dec; evaluation only; data_mm/9x9/eval_layout_groups.json).
-- E, Bc (B without pose) and Bh also free-run with memory restricted to real items before t0 (E-real, Bc-real,
-  Bh-real; evaluation only; user, 25 Dec). The success bar for Bc and Bh is E-real.
+- B, E, Bc (content-only scorer, no pose in query/key), Bh (content-only scorer, soft-to-hard, no pose in query/key),
+  and Geom also free-run with memory restricted to real items before t0 (B-real, E-real, Bc-real, Bh-real, Geom-real;
+  evaluation only). The success bar for Bc and Bh is E-real.
 The judge used is recorded (path, steps), with its accuracy on real test-pool frames (steps 500-1000)."""
 from __future__ import annotations
 
@@ -25,7 +26,7 @@ from .evaluate import REAL_ONLY_VARIANTS, freerun_eval, onestep_eval
 from .judge import Judge, evaluate_pool, load_pool
 from .models import MMWorldModel
 
-REAL_ONLY_RUNS = ("E", "Bc", "Bh", "Geom")      # user, 25-26 Dec
+REAL_ONLY_RUNS = ("B", "E", "Bc", "Bh", "Geom")  # user, 25-27 Dec (incl. B-real for symmetric backfill)
 
 
 def combine(parts):
