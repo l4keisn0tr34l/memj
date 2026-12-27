@@ -1,0 +1,107 @@
+# Overnight Status — 27 Dec 2026 06:21 IST
+
+- **Supervisor state:** `STARTING` (current/last step: `step1_seed0_queue`)
+- **Failure / halt reason:** `None`
+- **Guardrails:** `logs/PAUSE_GRID`=present, `logs/ALLOW_MM_SEEDS_1_2`=absent (seeds 1-2 gated)
+- **Hardware:** GPU `61%` util, `5264/8192 MiB`, `68.0 °C` | Disk free: repo `821.0 GB`, C: `35.0 GB`
+- **Currently training:** `runs_mm/mm_E_s0` at step `18800` (loss `0.00398578867316246`, stalled `0s`)
+
+## Completed Milestones (IST)
+
+| Milestone | Status | Completed Time (IST) |
+|---|---|---|
+| mm_A_s0 (λ=0) | DONE | 26 Dec 2026 03:12 IST |
+| mm_B_s0 (λ=0) | DONE | 26 Dec 2026 08:31 IST |
+| mm_D_s0 (λ=0) | DONE | 26 Dec 2026 13:30 IST |
+| mm_Bc_s0 (λ=0) | DONE | 26 Dec 2026 19:07 IST |
+| mm_Bh_s0 (λ=0) | DONE | 27 Dec 2026 04:32 IST |
+| mm_E_s0 (λ=0) | pending | — |
+| mm_C_s0 (λ=0) | pending | — |
+| mm_G_s0 (λ=0) | pending | — |
+| mm_Geom_s0 (λ=0) | pending | — |
+| Seed-0 Post (backfill + Geom + 9 MapProbes) | pending | — |
+| E s0 Picker Diagnostics (probs + TF-vs-FR) | pending | — |
+| mm_A_s0 (λ=0.01) | pending | — |
+| mm_B_s0 (λ=0.01) | pending | — |
+| mm_Bh_s0 (λ=0.01) | pending | — |
+| λ=0.01 Post + Validation Verdict | pending | — |
+
+---
+
+# Memory Maze test results (official eval split, 1,000 episodes)
+
+Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visible tiles of real test frames (steps 500-1000): 91.0%. One-step decoded accuracy per variant: column 'one-step, from z-hat' below. Values: seed mean (per seed in brackets).
+
+## Free-run, all episodes: judge wall/free accuracy on visible tiles (%) by horizon, and more
+
+| variant | seeds | h 1-10 | h 11-25 | h 26-50 | h 51-100 | h 1-100 | seen 101-300 steps ago | seen 301+ ago | object in view | image MSE | cosine z-hat vs z, 1-100 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| A window | 0 | 85.6 | 78.8 | 77.2 | 76.9 | 78.1 | 78.1 | 84.4 | 79.6 | 0.0167 | 0.315 |
+| B learned (pose) | 0 | 87.4 | 82.7 | 80.2 | 79.0 | 80.7 | 80.2 | 86.1 | 81.1 | 0.0155 | 0.388 |
+| D oracle | 0 | 89.1 | 88.1 | 87.8 | 87.7 | 87.9 | 88.3 | 91.6 | 89.0 | 0.0053 | 0.577 |
+| B without pose | 0 | 86.7 | 81.1 | 79.1 | 78.5 | 79.9 | 79.6 | 85.7 | 77.8 | 0.0172 | 0.349 |
+| Bh soft-to-hard | 0 | 87.7 | 83.2 | 80.4 | 78.5 | 80.6 | 79.8 | 86.0 | 80.9 | 0.0144 | 0.392 |
+| *baseline: always free* | — | — | — | — | — | 72.8 | 76.2 | 85.5 | — | — | — |
+| *baseline: static tile prior* | — | — | — | — | — | 83.2 | 83.4 | 87.7 | — | — | — |
+
+## Free-run class-balanced accuracy & wall F1 (%) — unconfounded across age bins
+
+| variant | bal acc h 1-100 | wall rec | free rec | wall F1 | bal age 1-25 | bal age 26-100 | bal age 101-300 | bal age 301+ |
+|---|---|---|---|---|---|---|---|---|
+| D oracle | 84.9 | 78.2 | 91.6 | 77.9 | 89.1 | 84.6 | 83.8 | 81.0 |
+| B without pose | 74.2 | 61.7 | 86.7 | 62.5 | 86.2 | 73.7 | 71.1 | 67.0 |
+| Bh soft-to-hard | 75.7 | 65.0 | 86.4 | 64.5 | 87.3 | 75.4 | 72.5 | 69.0 |
+
+## Free-run retrieval diagnostics, h 1-100 (%)
+
+| variant | share real | useful rate | joint coverage (all) | joint coverage (real picks) | one-step mem joint cov |
+|---|---|---|---|---|---|
+| D oracle | 100.0 | 99.8 | 100.0 | 100.0 | 100.0 |
+| B without pose | 99.3 | 56.5 | 62.1 | 61.8 | 82.0 |
+| Bh soft-to-hard | 76.2 | 57.9 | 62.9 | 54.8 | 86.5 |
+
+## Free-run h 1-100 by layout group (seen-layout 299 episodes, unseen-layout 701)
+
+| variant | accuracy, all | seen-layout | unseen-layout | cosine, all | cosine seen-layout | cosine unseen-layout |
+|---|---|---|---|---|---|---|
+| A window | 78.1 | 78.6 | 78.0 | 0.315 | 0.319 | 0.314 |
+| B learned (pose) | 80.7 | 81.0 | 80.5 | 0.388 | 0.389 | 0.387 |
+| D oracle | 87.9 | 88.1 | 87.9 | 0.577 | 0.575 | 0.578 |
+| B without pose | 79.9 | 80.3 | 79.7 | 0.349 | 0.352 | 0.347 |
+| Bh soft-to-hard | 80.6 | 81.0 | 80.4 | 0.392 | 0.397 | 0.391 |
+
+## One-step (frames 501-1000, teacher-forced): judge accuracy (%) by category, z-hat gap
+
+| variant | one-step, from z-hat | in window | memory | novel | from real z | gap z-hat - real z (pp) | cosine z-hat vs z | memory, seen-layout | memory, unseen-layout |
+|---|---|---|---|---|---|---|---|---|---|
+| A window | 89.8 | 90.8 | 79.6 | 87.4 | 87.6 | 2.2 | 0.684 | 80.1 | 79.4 |
+| B learned (pose) | 90.0 | 90.9 | 80.3 | 90.2 | 87.5 | 2.4 | 0.680 | 80.7 | 80.2 |
+| D oracle | 90.1 | 90.9 | 81.5 | 86.2 | 87.4 | 2.7 | 0.682 | 81.8 | 81.3 |
+| B without pose | 89.9 | 90.8 | 80.0 | 89.8 | 87.3 | 2.5 | 0.679 | 80.4 | 79.9 |
+| Bh soft-to-hard | 90.0 | 90.9 | 80.6 | 89.4 | 87.2 | 2.9 | 0.688 | 80.9 | 80.4 |
+
+## Memory restricted to real items before t0 (evaluation only): free-run h 1-100
+
+| variant | normal | real only | real only, seen 101-300 ago | real only, seen 301+ ago | cosine, real only | real only, seen-layout | real only, unseen-layout |
+|---|---|---|---|---|---|---|---|
+| B without pose | 79.9 | 79.9 | 79.6 | 85.6 | 0.349 | 80.3 | 79.7 |
+| Bh soft-to-hard | 80.6 | 80.8 | 80.2 | 86.0 | 0.400 | 81.2 | 80.7 |
+
+## Picker rank diagnostic (Seed 0, 102 test rollouts): tie-aware max-coverage & single d_best vs. random chance / E
+
+| variant | TF tie-aware Top-8 / Med | FR tie-aware Top-8 / Med | FR tie-aware h=1 → h=100 | TF single d_best Top-8 / Med | FR single d_best Top-8 / Med | Miss Top-1 imag (h 51-100) |
+|---|---:|---:|---:|---:|---:|---:|
+| B learned (pose) | 56.7% / 6 | 32.1% / 25 | 56.9% → 20.6% | 25.1% / 34 | 12.0% / 80 | 9.8% |
+| B without pose | 45.1% / 11 | 19.1% / 55 | 48.0% → 9.8% | 16.8% / 59 | 5.5% / 164 | 0.9% |
+| Bh soft-to-hard | 62.7% / 4 | 22.9% / 58 | 62.7% → 8.8% | 29.7% / 26 | 8.6% / 152 | 51.5% |
+| Bh soft-to-hard (real-only) | 62.7% / 4 | 27.7% / 39 | 62.7% → 12.7% | 29.7% / 26 | 10.4% / 117 | 0.0% |
+| *exact random chance (hypergeometric, mean 11.5 ties)* | 14.2% / E=119 | 14.2% / E=119 | — | 1.85% / — | 1.85% / — | — |
+
+---
+
+## Needs Your Decision
+1. **Seeds 1–2 & `λ` choice (NEVER auto-launched; `logs/ALLOW_MM_SEEDS_1_2` remains absent):**
+   - If `λ = 0.01` passed the validation rule (`results/mm_lam001_decision.json`): choose **(a)** keep main 3-seed table at `λ = 0` and report `λ = 0.01` separately, or **(b)** switch main table to `λ = 0.01` and re-run Seed 0 of all variants.
+   - Otherwise decide whether to launch Seeds 1–2 at `λ = 0` or pivot first to iso-frame longer training rollouts (`L = 32 > W = 16`, [LONGER_ROLLOUT_PROPOSAL.md](LONGER_ROLLOUT_PROPOSAL.md)).
+2. **Post-Seed-0 pose framing (`F1` vs. `F3` only; `F2` is parked):** choose between **(F1)** truly pose-free visual world model (remove pose from `X`, `mtok`, and scorer) and **(F3)** privileged-pose training → pose-free deployment, informed by `E-real`, `Geom`, `C`, and `MapProbe`.
+3. **Any failure above (if halted):** review the exact failure reason before restarting.
