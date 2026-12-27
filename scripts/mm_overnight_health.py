@@ -65,6 +65,13 @@ def _disk_free_gb(path):
     return st.free / (1024 ** 3)
 
 
+def _proc_start_time(pid: int) -> float | None:
+    try:
+        return os.stat(f"/proc/{pid}").st_ctime
+    except OSError:
+        return None
+
+
 def _active_run_dir(roots):
     if not roots:
         return None
@@ -117,10 +124,12 @@ def main():
     active_dir = _active_run_dir(roots)
     info["active_run_dir"] = active_dir
     if active_dir:
+        root_pid = roots[0][0]
+        proc_t0 = _proc_start_time(root_pid)
         tlog = os.path.join(active_dir, "train_log.jsonl")
+        last_step = -1
+        last_loss = None
         if os.path.exists(tlog):
-            last_step = None
-            last_loss = None
             with open(tlog) as f:
                 lines = f.readlines()[-20:]
             for ln in reversed(lines):
@@ -140,38 +149,41 @@ def main():
                             or gn is None or not math.isfinite(float(gn))):
                         failures.append(f"NON_FINITE_LOSS ({active_dir} step={last_step} loss={last_loss} gn={gn})")
                     break
-            info["active_step"] = last_step
-            info["active_loss"] = last_loss
-            # Track stall across invocations
-            now = time.time()
-            prev = json.load(open(STALL_STATE)) if os.path.exists(STALL_STATE) else {}
-            if prev.get("run_dir") == active_dir and prev.get("step") == last_step and last_step is not None:
-                stalled_sec = now - float(prev.get("ts", now))
-                info["stalled_sec"] = round(stalled_sec, 1)
-                if stalled_sec >= STALL_LIMIT_SEC:
-                    failures.append(f"STALLED_TRAINING ({active_dir} stuck at step {last_step} for {stalled_sec/60:.1f} min)")
-            else:
-                with open(STALL_STATE, "w") as f:
-                    json.dump({"run_dir": active_dir, "step": last_step, "ts": now}, f)
-                info["stalled_sec"] = 0.0
+        info["active_step"] = None if last_step < 0 else last_step
+        info["active_loss"] = last_loss
+        # Track stall across invocations (including hangs at step 0 before train_log.jsonl exists)
+        now = time.time()
+        prev = json.load(open(STALL_STATE)) if os.path.exists(STALL_STATE) else {}
+        if prev.get("run_dir") == active_dir and prev.get("pid") == root_pid and prev.get("step") == last_step:
+            stalled_sec = now - float(prev.get("ts", now))
+            info["stalled_sec"] = round(stalled_sec, 1)
+            if stalled_sec >= STALL_LIMIT_SEC:
+                failures.append(f"STALLED_TRAINING ({active_dir} stuck at step {last_step} for {stalled_sec/60:.1f} min)")
+        else:
+            with open(STALL_STATE, "w") as f:
+                json.dump({"run_dir": active_dir, "pid": root_pid, "step": last_step, "ts": now}, f)
+            info["stalled_sec"] = 0.0
 
-        # 6. Check active run stdout/stderr log for fatal OOM / unhandled crash
+        # 6. Check active run stdout/stderr log for fatal OOM / unhandled crash written during THIS process lifetime
         run_name = os.path.basename(active_dir)
         out_base = os.path.basename(os.path.dirname(active_dir))
         log_cand = os.path.join("logs", out_base, f"{run_name}.log")
         if os.path.exists(log_cand):
-            tail = open(log_cand, errors="ignore").read()[-4000:]
-            if "Traceback (most recent call last):" in tail or "CUDA out of memory" in tail or "OutOfMemoryError" in tail:
-                # Ignore handled Bh exact-chunk recovery messages which do not emit a Traceback
+            log_mtime = os.path.getmtime(log_cand)
+            if proc_t0 is None or log_mtime >= proc_t0 - 1.0:
+                tail = open(log_cand, errors="ignore").read()[-4000:]
                 if "Traceback (most recent call last):" in tail:
                     failures.append(f"FATAL_ERROR_IN_LOG ({log_cand})")
 
-    # Check permanent queue failures in logs/mm_main_queue.log
+    # Check permanent queue failures in the current queue session of logs/mm_main_queue.log
     if os.path.exists("logs/mm_main_queue.log"):
-        qtail = open("logs/mm_main_queue.log", errors="ignore").read()[-2000:]
-        m_fail = re.search(r"all finished; failed:\s*(\[[^\]]+\])", qtail)
-        if m_fail and m_fail.group(1) != "[]":
-            failures.append(f"QUEUE_PERMANENT_FAILURE ({m_fail.group(1)})")
+        qtext = open("logs/mm_main_queue.log", errors="ignore").read()
+        # Only inspect text after the most recent queue launch marker
+        markers = list(re.finditer(r"Seed-0 queue waiting|resuming Seed-0-only queue", qtext))
+        qtail = qtext[markers[-1].start():] if markers else qtext[-2000:]
+        m_fails = re.findall(r"all finished; failed:\s*(\[[^\]]+\])", qtail)
+        if m_fails and m_fails[-1] != "[]":
+            failures.append(f"QUEUE_PERMANENT_FAILURE ({m_fails[-1]})")
 
     # 8. Unapproved Seed-1 check
     allow_s1 = os.path.exists("logs/ALLOW_MM_SEEDS_1_2")

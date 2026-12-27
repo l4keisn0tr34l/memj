@@ -32,6 +32,7 @@ if [ ! -f runs_mm/mm_Geom_s0/train_done.json ]; then
   $PY -m pilot_mm.train --variant Geom --seed 0 --steps 50000 --lm 0 --out runs_mm >> logs/runs_mm/mm_Geom_s0.log 2>&1
   echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] done mm_Geom_s0" | tee -a logs/mm_seed0_post.log
 fi
+[ -f logs/OVERNIGHT_HALT ] && exit 1
 if [ ! -f results/mm_test/mm_Geom_s0.json ]; then
   $PY -m pilot_mm.test_eval runs_mm/mm_Geom_s0 --judge "$JUDGE" --out results/mm_test >> logs/runs_mm/mm_Geom_s0.post.log 2>&1
   echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] post mm_Geom_s0 ok" | tee -a logs/mm_seed0_post.log
@@ -49,6 +50,7 @@ for v in A B D Geom Bc Bh E C G; do
 done
 
 # 3. E actual rank baseline (once mm_E_s0 exists) + Tables & reports
+[ -f logs/OVERNIGHT_HALT ] && exit 1
 if [ -f runs_mm/mm_E_s0/ckpt_final.pt ] && [ ! -f results/mm_picker_diag/mm_E_s0_tf_vs_fr.json ]; then
   echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] picker_tf_vs_fr mm_E_s0 (actual random baseline)" | tee -a logs/mm_seed0_post.log
   MPLCONFIGDIR=/tmp/mpl PYTHONPATH=/home/aarnav/attjep $PY scripts/mm_picker_tf_vs_fr.py runs_mm/mm_E_s0 --dev cuda >> logs/runs_mm/mm_E_s0.tf_fr.log 2>&1

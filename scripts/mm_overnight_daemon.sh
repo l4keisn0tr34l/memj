@@ -30,6 +30,7 @@ PY=.venv/bin/python
 export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 export MPLCONFIGDIR=/tmp/mpl
 export PYTHONPATH=/home/aarnav/attjep
+export GIT_TERMINAL_PROMPT=0
 
 DRY_RUN=0
 if [ "${1:-}" = "--dry-run" ]; then
@@ -37,7 +38,7 @@ if [ "${1:-}" = "--dry-run" ]; then
 fi
 
 ts() { TZ=Asia/Kolkata date "+%Y-%m-%d %H:%M:%S IST"; }
-log() { echo "[$(ts)] $*" | tee -a logs/mm_overnight_daemon.log; }
+log() { echo "[$(ts)] $*"; }
 
 # Prevent running two copies of the supervisor at once (skip lock in --dry-run)
 LOCK_FILE=/tmp/mm_overnight_daemon.lock
@@ -125,9 +126,9 @@ commit_milestone() {
   touch logs/PAUSE_GRID
   git add STATUS_MORNING.md results/ figures/ reports/ REPORT.md 2>/dev/null || true
   if ! git diff --cached --quiet; then
-    git commit -m "$msg" >> logs/mm_overnight_daemon.log 2>&1 || true
+    git commit -m "$msg" || true
     if [ "$do_push" = "1" ]; then
-      git push origin main >> logs/mm_overnight_daemon.log 2>&1 || log "WARN: git push failed (committed locally)"
+      timeout 120 git push origin main || log "WARN: git push failed or timed out (committed locally)"
     fi
   fi
 }
@@ -155,15 +156,23 @@ check_health_or_halt() {
   fi
 }
 
-# Wait for a background child PID while running health checks every 10 min (600s)
+is_pid_running() {
+  local p="$1"
+  local st
+  st=$(ps -o stat= -p "$p" 2>/dev/null | tr -d ' ') || return 1
+  [ -n "$st" ] && [ "${st#Z}" = "$st" ]
+}
+
+# Wait for a background child PID while running health checks + status updates every 10 min (600s)
 wait_monitored() {
   local pid="$1"
   local step_lbl="$2"
   local elapsed=0
-  while kill -0 "$pid" 2>/dev/null; do
+  while is_pid_running "$pid"; do
     touch logs/PAUSE_GRID
     if [ "$elapsed" -ge 600 ]; then
       check_health_or_halt "$step_lbl"
+      update_tables_and_status "RUNNING" "$step_lbl" ""
       elapsed=0
     fi
     sleep 30
@@ -242,7 +251,7 @@ if [ ! -f logs/mm_seed0_post.done ]; then
   check_health_or_halt "step2_seed0_post"
   log "STEP 2: Starting scripts/mm_seed0_post.sh (A/B backfill, Geom s0, 9 MapProbes, E rank, tables)"
   update_tables_and_status "RUNNING" "step2_seed0_post" ""
-  bash scripts/mm_seed0_post.sh >> logs/mm_overnight_daemon.log 2>&1 &
+  bash scripts/mm_seed0_post.sh 9>&- &
   CPID=$!
   if ! wait_monitored "$CPID" "step2_seed0_post"; then
     halt_on_failure "step2_seed0_post" "scripts/mm_seed0_post.sh exited non-zero"
@@ -271,7 +280,7 @@ if [ ! -f results/mm_picker_diag/mm_E_s0.json ] || [ ! -f results/mm_picker_diag
     if [ ! -f results/mm_picker_diag/mm_E_s0_tf_vs_fr.json ]; then
       $PY scripts/mm_picker_tf_vs_fr.py runs_mm/mm_E_s0 --dev cuda >> logs/runs_mm/mm_E_s0.tf_fr.log 2>&1
     fi
-  ) &
+  ) 9>&- &
   CPID=$!
   if ! wait_monitored "$CPID" "step3_E_picker_diag"; then
     halt_on_failure "step3_E_picker_diag" "E s0 picker diagnostics exited non-zero"
@@ -292,7 +301,7 @@ if [ ! -f logs/mm_lam001_post.done ]; then
   check_health_or_halt "step4_lam001"
   log "STEP 4: Starting VARIANTS='A B Bh' scripts/mm_lam001_post.sh"
   update_tables_and_status "RUNNING" "step4_lam001" ""
-  VARIANTS="A B Bh" bash scripts/mm_lam001_post.sh >> logs/mm_overnight_daemon.log 2>&1 &
+  VARIANTS="A B Bh" bash scripts/mm_lam001_post.sh 9>&- &
   CPID=$!
   if ! wait_monitored "$CPID" "step4_lam001"; then
     halt_on_failure "step4_lam001" "scripts/mm_lam001_post.sh exited non-zero"

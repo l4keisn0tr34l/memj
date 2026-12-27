@@ -58,6 +58,7 @@ done
 
 # 3. Validation-only TF-vs-FR D-best rank diagnostic for picker variants (BOTH lambda = 0 and lambda = 0.01)
 for v in $VARIANTS; do
+  [ -f logs/OVERNIGHT_HALT ] && exit 1
   case "$v" in
     B|Bc|Bh)
       if [ -f "runs_mm/mm_${v}_s0/ckpt_final.pt" ] && [ ! -f "results/mm_picker_diag_val/mm_${v}_s0_lam0_tf_vs_fr.json" ]; then
@@ -99,6 +100,7 @@ for v in $VARIANTS; do
 done
 
 # 5. Comparison table, decision JSON, and report refresh
+[ -f logs/OVERNIGHT_HALT ] && exit 1
 $PY scripts/mm_lam001_table.py
 bash scripts/refresh_reports.sh
 echo "[$(TZ=Asia/Kolkata date +%H:%M:%S) IST] LAM001_POST_DONE" | tee -a logs/mm_lam001_post.log
