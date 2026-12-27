@@ -33,3 +33,9 @@ Note in the status report that the halted wrapper writes COMPLETED_STOPPED to ST
 - v2 SHA-256s:
   - `scripts/mm_gap_probe.sh`: `4c31a6f920b0d94651a44c770635dd31f7c1a4d4ca0167f6ab93b0cb6832a926`
   - `scripts/mm_gap_arm_watcher.sh`: `42d408e49de6df381600cb86204cf52ac82bbe789d2234633dfe084eb94af1bc`
+
+## Armed via GitHub Approval (2026-12-28 04:57:47 IST / 2026-12-27T23:27:47Z)
+
+- Approval verified from `origin/next-steps` (`d55f8114b823dd34d4c4e889da7abc03d6ee9f77`): `VALID: both sha256 match (4c31a6f920b0..., 42d408e49de6...)`
+- Created `/home/aarnav/attjep/logs/OVERNIGHT_HALT`
+- Launched `scripts/mm_gap_probe.sh` in background: PID `220207` (alive: `yes`), log: `/home/aarnav/attjep-next/logs/mm_gap_probe.log`
