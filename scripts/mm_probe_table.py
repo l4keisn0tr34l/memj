@@ -66,7 +66,11 @@ def main():
     ]
     for v in vs:
         ss = sorted(R[v])
-        st_str = ", ".join(f"{R[v][s]['plateau']['steps_used']//1000}k({'Y' if R[v][s]['plateau']['plateau_reached'] else 'N'})" for s in ss)
+        def _step_lbl(d):
+            if "training" in d:
+                return f"{d['training']['steps_used']//1000}k(fixed)"
+            return f"{d['plateau']['steps_used']//1000}k({'Y' if d['plateau']['plateau_reached'] else 'N'})"
+        st_str = ", ".join(_step_lbl(R[v][s]) for s in ss)
         out.append(
             f"| {NAMES[v]} | {','.join(map(str, ss))} | {st_str} | "
             f"{fmt(v, lambda d: d['mapprobe']['all']['walls_acc'], 100, 1)} | "

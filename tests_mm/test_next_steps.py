@@ -399,3 +399,116 @@ def test_official_part_lists_match_manifest_exact():
     ]
     assert all(len(p) == 2900 for p in tr_parts)
     assert set().union(*tr_parts) == want_tr and sum(len(p) for p in tr_parts) == len(want_tr) == 11600
+
+
+def test_fixed_mapprobe_separate_trunks_natural_state_and_known_answer():
+    """2(e)-(f): separate wall/obj MLPs (zero shared params), G uses 3x360+256 natural state, fixed steps, known-answer/noise."""
+    import os
+    from pilot_mm import dataset as ds
+    from pilot_mm.probes import MapProbe, natural_state_dim, train_mapprobe_fixed, eval_mapprobe_pool, extract_state_pool
+
+    # 1. Zero shared parameters between walls_probe and obj_probe
+    mp = MapProbe(state_dim=448, hid=64, n_layers=2)
+    w_ids = {id(p) for p in mp.walls_probe.parameters()}
+    o_ids = {id(p) for p in mp.obj_probe.parameters()}
+    assert not (w_ids & o_ids), "WallsProbe and ObjectsProbe must share zero parameters"
+
+    # 2. Natural state dimensions: G = 3*360 + 256 = 1336; window/C = 192 + 256 = 448
+    m_g = MMWorldModel("G", W=16, k=8, lm=0.0).eval()
+    m_b = MMWorldModel("Bh", W=16, k=8, lm=0.0).eval()
+    assert natural_state_dim(m_g)[0] == 3 * 360 + 256 == 1336
+    assert natural_state_dim(m_b)[0] == 192 + 256 == 448
+
+    # Check actual extraction shape for G on synthetic data
+    sb = _synth_batch(B=2, T=40, W=16, k=8, seed=1)
+    class _MiniD:
+        def __len__(self): return 2
+        def __getitem__(self, i): return {"image": sb["image"][i], "act": sb["act"][i], "pose": sb["pose"][i]}
+    lab_d = {"layout": np.ones((2, 9, 9), dtype=np.uint8), "targets_vec": np.zeros((2, 40, 3, 2), dtype=np.float32)}
+    pool_g = extract_state_pool(m_g, _MiniD(), lab_d, torch.device("cpu"), per_traj=4, lo=20, bs_traj=2, seed=0)
+    assert pool_g["state"].shape == (8, 1336)
+
+    # 3. Known-answer (true map -> >95% walls) vs noise (~Constant 80.8%) + exact fixed step count
+    man = ds.load_manifest()
+    tr_lab = ds.load_labels(man["train"][:200], "train", keys=("agent_pos", "agent_dir", "targets_vec", "layout"))
+    ev_lab = ds.load_labels(man["eval"][:100], "eval", keys=("agent_pos", "agent_dir", "targets_vec", "layout"))
+    def _mk_pool(ld, n_ep, per_t, mode, seed):
+        rng = np.random.default_rng(seed)
+        N = n_ep * per_t
+        walls = np.repeat((ld["layout"][:n_ep] == 0).reshape(n_ep, 81), per_t, axis=0)
+        ep_i = np.repeat(np.arange(n_ep), per_t)
+        st_i = rng.integers(500, 1000, size=N)
+        pose = np.concatenate([ld["agent_pos"][ep_i, st_i], ld["agent_dir"][ep_i, st_i]], axis=-1).astype(np.float32)
+        vec = ld["targets_vec"][ep_i, st_i].astype(np.float32)
+        st = np.zeros((N, 448), dtype=np.float32)
+        if mode == "oracle_map":
+            st[:, :81] = walls.astype(np.float32) * 2.0 - 1.0
+        else:
+            st[:] = rng.standard_normal((N, 448)).astype(np.float32)
+        return {"state": torch.from_numpy(st).half(), "pose": torch.from_numpy(pose),
+                "wall": torch.from_numpy(walls), "vec": torch.from_numpy(vec)}
+
+    tr_o, ev_o = _mk_pool(tr_lab, 200, 4, "oracle_map", 0), _mk_pool(ev_lab, 100, 2, "oracle_map", 1)
+    pr_o, info_o = train_mapprobe_fixed(tr_o, ev_o, torch.device("cpu"), steps=250, bs=128, eval_every=125, hid=256, n_layers=4, seed=0)
+    assert info_o["stopping_rule"] == "fixed_budget" and info_o["steps_used"] == 250
+    sc_o = eval_mapprobe_pool(pr_o, ev_o, torch.device("cpu"))
+    assert sc_o["walls_acc"] > 0.95, f"Known-answer failed: {sc_o['walls_acc']}"
+
+    tr_n, ev_n = _mk_pool(tr_lab, 200, 4, "noise", 2), _mk_pool(ev_lab, 100, 2, "noise", 3)
+    pr_n, info_n = train_mapprobe_fixed(tr_n, ev_n, torch.device("cpu"), steps=120, bs=128, eval_every=60, hid=256, n_layers=4, seed=0)
+    assert info_n["steps_used"] == 120
+    sc_n = eval_mapprobe_pool(pr_n, ev_n, torch.device("cpu"))
+    assert 0.78 <= sc_n["walls_acc"] <= 0.83, f"Noise should be ~Constant (~0.808), got {sc_n['walls_acc']}"
+
+
+def test_fixed_mapprobe_walls_rise_above_constant_on_A_s0_features():
+    """2(f): fixed separate-MLP WallsProbe rises strictly above Constant on real mm_A_s0 z_t + pose features."""
+    import os
+    from pilot_mm import dataset as ds
+    from pilot_mm.probes import train_mapprobe_fixed, eval_mapprobe_pool
+
+    ckpt = os.path.join(os.path.dirname(ds.ROOT.rstrip("/")), "..", "runs_mm", "mm_A_s0", "ckpt_final.pt")
+    if not os.path.exists(ckpt):
+        ckpt = "/home/aarnav/attjep/runs_mm/mm_A_s0/ckpt_final.pt"
+    if not os.path.exists(ckpt):
+        return  # skip cleanly on remote machines without local A s0 checkpoint
+    tr_img_p = os.path.join(ds.ROOT, "pools", "train_img.u8.npy")
+    if not os.path.exists(tr_img_p):
+        return
+
+    dev = torch.device("cpu")
+    ck = torch.load(ckpt, map_location=dev, weights_only=False)
+    m = MMWorldModel("A", lm=0.0).to(dev).eval()
+    m.load_state_dict(ck["model"])
+
+    tr_img = np.load(tr_img_p, mmap_mode="r")
+    tr_m = np.load(os.path.join(ds.ROOT, "pools", "train_meta.npz"))
+    ev_img = np.load(os.path.join(ds.ROOT, "pools", "eval_img.u8.npy"), mmap_mode="r")
+    ev_m = np.load(os.path.join(ds.ROOT, "pools", "eval_meta.npz"))
+
+    rng = np.random.default_rng(0)
+    tr_idx = np.sort(rng.choice(len(tr_img), 65536, replace=False))
+    ev_idx = np.sort(rng.choice(len(ev_img), 4096, replace=False))
+    with torch.no_grad():
+        tr_z = torch.cat([m.encoder(torch.from_numpy(np.ascontiguousarray(tr_img[tr_idx[a:a+512]]))).float() for a in range(0, len(tr_idx), 512)])
+        ev_z = torch.cat([m.encoder(torch.from_numpy(np.ascontiguousarray(ev_img[ev_idx[a:a+512]]))).float() for a in range(0, len(ev_idx), 512)])
+
+    tr_pool = {"state": tr_z.half(), "pose": torch.from_numpy(tr_m["pose"][tr_idx]).float(),
+               "wall": torch.from_numpy(tr_m["wall"][tr_idx]), "vec": torch.from_numpy(tr_m["vec"][tr_idx]).float()}
+    ev_pool = {"state": ev_z.half(), "pose": torch.from_numpy(ev_m["pose"][ev_idx]).float(),
+               "wall": torch.from_numpy(ev_m["wall"][ev_idx]), "vec": torch.from_numpy(ev_m["vec"][ev_idx]).float()}
+    ev_vis = torch.from_numpy(ev_m["vis"][ev_idx])
+
+    p_tr = tr_pool["wall"].float().mean(0).clamp(1e-6, 1 - 1e-6)
+    const_acc = (ev_pool["wall"] == (p_tr > 0.5)[None, :]).float().mean().item()
+    const_vis = ((ev_pool["wall"] == (p_tr > 0.5)[None, :]) & ev_vis).sum().item() / ev_vis.sum().item()
+    const_bce = -(ev_pool["wall"].float() * p_tr.log() + (1 - ev_pool["wall"].float()) * (1 - p_tr).log()).mean().item()
+
+    pr, _ = train_mapprobe_fixed(tr_pool, ev_pool, dev, steps=1600, bs=256, eval_every=800, hid=256, n_layers=4, seed=0)
+    sc = eval_mapprobe_pool(pr, ev_pool, dev)
+    with torch.no_grad():
+        lw, _ = pr(ev_pool["state"], ev_pool["pose"])
+        vis_acc = (((lw > 0) == ev_pool["wall"]) & ev_vis).sum().item() / ev_vis.sum().item()
+    assert sc["walls_bce_mean"] < const_bce - 0.005, f"Walls BCE did not beat Constant ({sc['walls_bce_mean']:.4f} vs {const_bce:.4f})"
+    assert sc["walls_acc"] > const_acc + 0.001, f"Walls acc did not rise above Constant ({sc['walls_acc']:.4f} vs {const_acc:.4f})"
+    assert vis_acc > const_vis + 0.005, f"Visible-tile walls acc did not rise above Constant ({vis_acc:.4f} vs {const_vis:.4f})"

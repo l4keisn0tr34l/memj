@@ -1,4 +1,4 @@
-"""Approved Memory Maze probes (REPORT §4.3 choices 5-6; MEMORY_MAZE_PLAN.md; user 26 Dec):
+"""Approved Memory Maze probes (REPORT §4.3 choices 5-6; MEMORY_MAZE_PLAN.md; user 26-28 Dec):
 
 1. z-probe (secondary metric, blur-free):
    - Same MLP layout and targets as Judge (wall/free on visible tiles, object presence, targets_vec),
@@ -6,18 +6,28 @@
    - Trained on real training frames' frozen encoder latents (from train frame pool, excluding val);
      evaluated on predicted z-hat during free-run (t0 = 500..900).
 
-2. Official Memory Maze offline map probe (context comparison vs. Memory Maze Table 4 & S4WM Table 6):
-   - 4-hidden-layer MLP (1024 units, LayerNorm eps=1e-3, SiLU), Adam lr=3e-4, eps=1e-5.
-   - Input: frozen model state [h_t, z_t] (DM + DZ = 448) concatenated with agent_pos + agent_dir (4).
-   - Targets: full 9x9 maze_layout (walls BCE -> accuracy %) + agent-centric targets_vec (squared Euclidean MSE).
-   - Trained on cached frozen training states (11,100 trajs) to a validation plateau on the 500 val trajectories
-     (same rule as judge: stop when val walls accuracy gains < 0.1 pp per 1,000 steps over the last 5,000 steps;
-     max 100k steps), reporting steps used.
-   - Scored on steps 500-1000 of all 1,000 official eval trajectories, split into all / seen-layout / unseen-layout.
+2. Official Memory Maze offline map probe (fixed separate-MLP design, fixed step budget):
+   Verified against official `jurgisp/pydreamer` source:
+     - Separate wall and object MLPs (`pydreamer/models/probes.py:15-21`: `MapGoalsProbe` holds separate
+       `MapProbeHead` and `GoalsProbe` — ZERO shared trunk, eliminating the ~27x grad drowning bug).
+     - Walls loss: summed BCE over all 81 cells, averaged over batch (mathematically equivalent to
+       `pydreamer/models/decoders.py:224-225` `CatImageDecoder.loss` `loss.sum(dim=[-1, -2])`).
+     - Object loss: `0.5 * ((pred - targets_vec) ** 2).sum(dim=(-1, -2)).mean()` (`pydreamer/models/decoders.py:302-309`
+       `DenseNormalDecoder.loss`), evaluated via mean per-object squared Euclidean distance (`probes.py:111-116`).
+     - Natural state per model:
+         * Window/retrieval models (A, B, Bc, Bh, D, E, Geom) and C: `[h_t, z_t]` (DM + DZ = 448).
+         * GRU baseline (G): full raw 3-layer GRU hidden states `[gru_h0, gru_h1, gru_h2]` (3 * 360 = 1080)
+           concatenated with `z_t` (256) = 1336-d.
+     - Pose input:
+         * WallsProbe always concatenates normalized 4-d pose `[x/9*2-1, y/9*2-1, dx, dy]`
+           (matches `pydreamer/models/probes.py:20,52-54` `MapProbeHead(state_dim + 4)`).
+         * ObjectsProbe exposes `obj_probe_pose` (default True = current behavior; set `--no_obj_probe_pose`
+           once approved to match `pydreamer/models/probes.py:21,90-92` `GoalsProbe(state_dim)` without pose).
+     - Fixed training budget (identical step count for every model; no plateau early stop).
 
 Usage:
   python -m pilot_mm.probes zprobe runs_mm/mm_B_s0 --out results/mm_zprobe/mm_B_s0.json
-  python -m pilot_mm.probes mapprobe runs_mm/mm_B_s0 --out results/mm_mapprobe/mm_B_s0.json
+  python -m pilot_mm.probes mapprobe runs_mm/mm_B_s0 --steps 30000 --out results/mm_mapprobe_v2/mm_B_s0.json
 """
 from __future__ import annotations
 
@@ -34,13 +44,41 @@ import torch.nn.functional as F
 from . import dataset as ds
 from .evaluate import AGE_BINS, HBINS, HORIZON, T0S, _acc_add, _class_add, _finish, _traj_targets
 from .geom import geom_freerun
-from .judge import load_pool, plateaued, pool_batch
+from .judge import load_pool, pool_batch
 from .models import DM, DZ, MAZE, MMWorldModel
 from .oracle import oracle_freerun, seen_age_freerun
 
 
 def _norm_pose(pose):
     return torch.cat([pose[..., :2] / MAZE * 2 - 1, pose[..., 2:]], -1).float()
+
+
+def natural_state_dim(model: MMWorldModel) -> tuple[int, str]:
+    """Return (state_dim, description) for a model's natural probe state."""
+    pred = model.predictor
+    if model.variant == "G" and hasattr(pred, "grus"):
+        gru_dim = sum(g.hidden_size for g in pred.grus)
+        return gru_dim + DZ, f"[gru_h0..h{len(pred.grus)-1} ({gru_dim}), z_t ({DZ})]"
+    return DM + DZ, f"[h_t ({DM}), z_t ({DZ})]"
+
+
+def _extract_natural_state_batch(model: MMWorldModel, H, A, P, ts, OI=None, gen=None, full_out=None):
+    """Extract natural probe state at target steps `ts` [B, M] -> [B, M, state_dim] float32."""
+    pred = model.predictor
+    ar = torch.arange(H.shape[0], device=H.device)[:, None]
+    if model.variant == "G" and hasattr(pred, "grus"):
+        if full_out is None:
+            _, states = pred.full_pass(H, A, P)
+        else:
+            _, states = full_out
+        gru_cat = torch.cat([st[ar, ts].float() for st in states], dim=-1)    # [B, M, 3*360]
+        return torch.cat([gru_cat, H[ar, ts].float()], dim=-1)                # [B, M, 1336]
+    if hasattr(pred, "full_pass"):
+        feats_all = full_out[0] if full_out is not None else pred.full_pass(H, A, P)[0]
+        h = feats_all.float()[ar, ts]
+    else:
+        h = pred.features(H, A, P, ts, OI, gen)[0].float()
+    return torch.cat([h, H[ar, ts].float()], dim=-1)                          # [B, M, 448]
 
 
 class ZProbe(nn.Module):
@@ -74,41 +112,103 @@ def zprobe_loss(probe, z, pose, wall, vis, obj, vec):
     return l_wall + l_obj + l_vec, {"l_wall": l_wall.item(), "l_obj": l_obj.item(), "l_vec": l_vec.item()}
 
 
-class MapProbe(nn.Module):
-    """Official Memory Maze offline map probe: 4x1024 MLP (LayerNorm eps=1e-3, SiLU) on [h_t, z_t] + pose."""
+def _make_probe_mlp(in_dim: int, hid: int, n_layers: int) -> nn.Sequential:
+    layers = []
+    d = in_dim
+    for _ in range(n_layers):
+        layers += [nn.Linear(d, hid), nn.LayerNorm(hid, eps=1e-3), nn.SiLU()]
+        d = hid
+    return nn.Sequential(*layers)
+
+
+class WallsProbe(nn.Module):
+    """Dedicated 4x1024 LN+SiLU walls MLP: [state, norm_pose] -> 81 wall logits (no shared trunk with objects)."""
 
     def __init__(self, state_dim=DM + DZ, hid=1024, n_layers=4):
         super().__init__()
-        layers = []
-        d = state_dim + 4
-        for _ in range(n_layers):
-            layers += [nn.Linear(d, hid), nn.LayerNorm(hid, eps=1e-3), nn.SiLU()]
-            d = hid
-        self.net = nn.Sequential(*layers)
-        self.wall_head = nn.Linear(hid, 81)
-        self.obj_head = nn.Linear(hid, 6)
+        self.state_dim = state_dim
+        self.net = _make_probe_mlp(state_dim + 4, hid, n_layers)
+        self.head = nn.Linear(hid, 81)
 
     def forward(self, state, pose):
         sh = state.shape[:-1]
         x = torch.cat([state.float().reshape(-1, state.shape[-1]), _norm_pose(pose).reshape(-1, 4)], -1)
-        h = self.net(x)
-        return self.wall_head(h).reshape(*sh, 81), self.obj_head(h).reshape(*sh, 3, 2)
+        return self.head(self.net(x)).reshape(*sh, 81)
+
+
+class ObjectsProbe(nn.Module):
+    """Dedicated 4x1024 LN+SiLU objects MLP: state (+ optional pose) -> [3, 2] agent-centric target vectors."""
+
+    def __init__(self, state_dim=DM + DZ, hid=1024, n_layers=4, use_pose: bool = True):
+        super().__init__()
+        self.state_dim = state_dim
+        self.use_pose = bool(use_pose)
+        in_dim = state_dim + (4 if self.use_pose else 0)
+        self.net = _make_probe_mlp(in_dim, hid, n_layers)
+        self.head = nn.Linear(hid, 6)
+
+    def forward(self, state, pose=None):
+        sh = state.shape[:-1]
+        s_flat = state.float().reshape(-1, state.shape[-1])
+        if self.use_pose:
+            assert pose is not None, "ObjectsProbe(use_pose=True) requires pose"
+            x = torch.cat([s_flat, _norm_pose(pose).reshape(-1, 4)], -1)
+        else:
+            x = s_flat
+        return self.head(self.net(x)).reshape(*sh, 3, 2)
+
+
+class MapProbe(nn.Module):
+    """Container holding two completely separate MLPs: WallsProbe + ObjectsProbe (zero shared weights).
+
+    Mirrors `pydreamer/models/probes.py:MapGoalsProbe` (separate `map_probe` and `goals_probe`).
+    """
+
+    def __init__(self, state_dim=DM + DZ, hid=1024, n_layers=4, obj_probe_pose: bool = True):
+        super().__init__()
+        self.state_dim = state_dim
+        self.obj_probe_pose = bool(obj_probe_pose)
+        self.walls_probe = WallsProbe(state_dim=state_dim, hid=hid, n_layers=n_layers)
+        self.obj_probe = ObjectsProbe(state_dim=state_dim, hid=hid, n_layers=n_layers, use_pose=obj_probe_pose)
+
+    def forward(self, state, pose):
+        return self.walls_probe(state, pose), self.obj_probe(state, pose)
+
+
+def walls_probe_loss(lw, wall):
+    """Summed BCE over all 81 cells, averaged over batch (matches pydreamer CatImageDecoder.loss sum over H,W)."""
+    bce_per_cell = F.binary_cross_entropy_with_logits(lw.float(), wall.float(), reduction="none")
+    return bce_per_cell.sum(dim=-1).mean(), bce_per_cell.mean().item()
+
+
+def objects_probe_loss(lv, targets_vec):
+    """Official DenseNormalDecoder loss: 0.5 * sum squared error over all 6 coords, averaged over batch."""
+    sq = (lv.float() - targets_vec.float()) ** 2
+    l_obj = 0.5 * sq.sum(dim=(-1, -2)).mean()
+    mse_per_obj = sq.sum(dim=-1).mean().item()
+    return l_obj, mse_per_obj
 
 
 def map_probe_loss(probe, state, pose, wall, targets_vec):
-    """Official probing loss: BCE over all 81 wall tiles + per-object squared Euclidean distance MSE (pydreamer)."""
+    """Separate-trunk loss matching pydreamer: summed 81-cell walls BCE + 0.5 * summed objects squared error."""
     lw, lv = probe(state, pose)
-    l_wall = F.binary_cross_entropy_with_logits(lw.float(), wall.float())
-    l_obj = ((lv.float() - targets_vec.float()) ** 2).sum(dim=-1).mean()
-    return l_wall + l_obj, {"l_wall": l_wall.item(), "l_obj_mse": l_obj.item()}
+    l_wall_sum, l_wall_mean = walls_probe_loss(lw, wall)
+    l_obj, obj_mse = objects_probe_loss(lv, targets_vec)
+    return l_wall_sum + l_obj, {
+        "l_wall_sum": l_wall_sum.item(),
+        "l_wall_mean": l_wall_mean,
+        "l_obj": l_obj.item(),
+        "l_obj_mse": obj_mse,
+    }
 
 
 @torch.no_grad()
 def map_probe_scores(probe, state, pose, wall, targets_vec):
     lw, lv = probe(state, pose)
     wall_acc = ((lw > 0) == wall).float().mean().item()
+    wall_bce_mean = F.binary_cross_entropy_with_logits(lw.float(), wall.float()).item()
     obj_mse = ((lv.float() - targets_vec.float()) ** 2).sum(dim=-1).mean().item()
-    return {"walls_acc": wall_acc, "objects_mse": obj_mse}
+    return {"walls_acc": wall_acc, "walls_bce_mean": wall_bce_mean, "objects_mse": obj_mse}
 
 
 # ------------------------------------------------------------------ ZProbe train + eval
@@ -225,23 +325,26 @@ def eval_zprobe_freerun(model, probe, data, lab, idx, dev, t0s=T0S, horizon=HORI
     return _finish(tot)
 
 
-# ------------------------------------------------------------------ Official MapProbe (cached states + plateau)
+# ------------------------------------------------------------------ Official MapProbe (separate MLPs, fixed budget)
 @torch.no_grad()
 def extract_state_pool(model, data, lab, dev, per_traj=64, lo=0, bs_traj=8, seed=0):
-    """Extract frozen [h_t, z_t] (float16 on CPU) + pose/wall/vec for `per_traj` random steps per trajectory."""
+    """Extract frozen natural probe state (float16 on CPU) + pose/wall/vec for `per_traj` random steps/traj.
+
+    - Window/retrieval models & C: [h_t, z_t] (448-d).
+    - GRU model G: [gru_h0, gru_h1, gru_h2, z_t] (3*360 + 256 = 1336-d).
+    """
     model.eval()
-    pred = model.predictor
+    sdim, _ = natural_state_dim(model)
     N = len(data)
     T = data[0]["act"].shape[0]
     rng = np.random.default_rng(seed)
     gen = torch.Generator(device=dev).manual_seed(seed + 17)
     ac = lambda: torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda")
-    # Pick `per_traj` unique steps in [lo, T - 2] per trajectory (t + 1 valid for D / Geom)
     steps_all = np.stack([np.sort(rng.choice(np.arange(lo, T - 1), min(per_traj, T - 1 - lo), replace=False))
                           for _ in range(N)])
     M = steps_all.shape[1]
     tot_n = N * M
-    states = torch.empty((tot_n, DM + DZ), dtype=torch.float16)
+    states = torch.empty((tot_n, sdim), dtype=torch.float16)
     poses = torch.empty((tot_n, 4), dtype=torch.float32)
     walls = torch.empty((tot_n, 81), dtype=torch.bool)
     vecs = torch.empty((tot_n, 3, 2), dtype=torch.float32)
@@ -258,11 +361,7 @@ def extract_state_pool(model, data, lab, dev, per_traj=64, lo=0, bs_traj=8, seed
         ar = torch.arange(B, device=dev)[:, None]
         with ac():
             H = model.encoder(img).float()
-            if hasattr(pred, "full_pass"):
-                h = pred.full_pass(H, A, P)[0].float()[ar, ts]
-            else:
-                h = pred.features(H, A, P, ts, OI, gen)[0].float()
-            st = torch.cat([h, H[ar, ts]], dim=-1)                       # [h_t, z_t]
+            st = _extract_natural_state_batch(model, H, A, P, ts, OI=OI, gen=gen)
         k_n = B * M
         states[idx_out:idx_out + k_n] = st.reshape(k_n, -1).half().cpu()
         poses[idx_out:idx_out + k_n] = P[ar, ts].reshape(k_n, 4).cpu()
@@ -278,7 +377,8 @@ def extract_state_pool(model, data, lab, dev, per_traj=64, lo=0, bs_traj=8, seed
 def eval_mapprobe_pool(probe, pool, dev, bs=1024):
     probe.eval()
     n = pool["state"].shape[0]
-    w_ok = w_n = obj_se = obj_n = 0.0
+    w_ok = w_n = w_bce_sum = obj_se = obj_n = 0.0
+    probs_all = []
     ac = lambda: torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda")
     for a in range(0, n, bs):
         st = pool["state"][a:a + bs].to(dev)
@@ -287,51 +387,78 @@ def eval_mapprobe_pool(probe, pool, dev, bs=1024):
         ve = pool["vec"][a:a + bs].to(dev)
         with ac():
             lw, lv = probe(st, po)
-        w_ok += ((lw.float() > 0) == wa).sum().item()
+        lw_f = lw.float()
+        w_ok += ((lw_f > 0) == wa).sum().item()
+        w_bce_sum += F.binary_cross_entropy_with_logits(lw_f, wa.float(), reduction="sum").item()
         w_n += wa.numel()
         obj_se += ((lv.float() - ve) ** 2).sum(-1).sum().item()
         obj_n += ve.shape[0] * 3
-    return {"walls_acc": w_ok / max(w_n, 1), "objects_mse": obj_se / max(obj_n, 1)}
+        probs_all.append(torch.sigmoid(lw_f).cpu())
+    p_cat = torch.cat(probs_all, dim=0)
+    return {
+        "walls_acc": w_ok / max(w_n, 1),
+        "walls_bce_mean": w_bce_sum / max(w_n, 1),
+        "walls_pred_std_mean": float(p_cat.std(dim=0).mean().item()) if len(p_cat) > 1 else 0.0,
+        "objects_mse": obj_se / max(obj_n, 1),
+    }
 
 
-def train_mapprobe_plateau(tr_pool, val_pool, dev, max_steps=100000, bs=256, eval_every=1000,
-                           plateau_window=5000, min_gain_per_1k=0.001, seed=0):
-    """Train MapProbe on cached training states to validation plateau (exact judge plateau rule)."""
+def train_mapprobe_fixed(
+    tr_pool, val_pool, dev,
+    steps: int = 30000,
+    bs: int = 256,
+    eval_every: int = 2000,
+    lr: float = 3e-4,
+    hid: int = 1024,
+    n_layers: int = 4,
+    obj_probe_pose: bool = True,
+    seed: int = 0,
+):
+    """Train separate WallsProbe and ObjectsProbe for an identical fixed step budget (no plateau early stop)."""
     torch.manual_seed(seed + 202)
-    probe = MapProbe().to(dev)
-    opt = torch.optim.Adam(probe.parameters(), lr=3e-4, eps=1e-5)
+    sdim = int(tr_pool["state"].shape[-1])
+    probe = MapProbe(state_dim=sdim, hid=hid, n_layers=n_layers, obj_probe_pose=obj_probe_pose).to(dev)
+    opt_w = torch.optim.Adam(probe.walls_probe.parameters(), lr=lr, eps=1e-5)
+    opt_o = torch.optim.Adam(probe.obj_probe.parameters(), lr=lr, eps=1e-5)
     rng = np.random.default_rng(seed + 202)
     ac = lambda: torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda")
     n_tr = tr_pool["state"].shape[0]
-    hist = []
     curve = []
     probe.train()
-    done = 0
-    for step in range(max_steps):
+    for step in range(steps):
         idx = rng.choice(n_tr, min(bs, n_tr), replace=False)
         st = tr_pool["state"][idx].to(dev, non_blocking=True)
         po = tr_pool["pose"][idx].to(dev, non_blocking=True)
         wa = tr_pool["wall"][idx].to(dev, non_blocking=True)
         ve = tr_pool["vec"][idx].to(dev, non_blocking=True)
         with ac():
-            loss, _ = map_probe_loss(probe, st, po, wa, ve)
-        opt.zero_grad(set_to_none=True)
-        loss.backward()
-        opt.step()
+            lw = probe.walls_probe(st, po)
+            l_w, _ = walls_probe_loss(lw, wa)
+            lv = probe.obj_probe(st, po)
+            l_o, _ = objects_probe_loss(lv, ve)
+        opt_w.zero_grad(set_to_none=True)
+        l_w.backward()
+        opt_w.step()
+        opt_o.zero_grad(set_to_none=True)
+        l_o.backward()
+        opt_o.step()
         done = step + 1
-        if done % eval_every == 0 or done == max_steps:
+        if done % eval_every == 0 or done == steps:
             v = eval_mapprobe_pool(probe, val_pool, dev)
             probe.train()
-            hist.append((done, v["walls_acc"]))
-            curve.append({"step": done, "val_walls_acc": v["walls_acc"], "val_objects_mse": v["objects_mse"]})
-            if plateaued(hist, window=plateau_window, min_gain_per_1k=min_gain_per_1k):
-                break
+            curve.append({
+                "step": done,
+                "val_walls_acc": v["walls_acc"],
+                "val_walls_bce_mean": v["walls_bce_mean"],
+                "val_walls_pred_std_mean": v["walls_pred_std_mean"],
+                "val_objects_mse": v["objects_mse"],
+            })
     probe.eval()
     for p in probe.parameters():
         p.requires_grad_(False)
     return probe, {
-        "steps_used": done,
-        "plateau_reached": bool(plateaued(hist, window=plateau_window, min_gain_per_1k=min_gain_per_1k)),
+        "stopping_rule": "fixed_budget",
+        "steps_used": int(steps),
         "val_final": curve[-1] if curve else {},
         "curve": curve,
     }
@@ -345,7 +472,8 @@ def eval_mapprobe_trajs(model, probe, eval_data, eval_lab, indices, dev, eval_lo
     pred = model.predictor
     gen = torch.Generator(device=dev).manual_seed(seed + 303)
     ac = lambda: torch.autocast("cuda", dtype=torch.bfloat16, enabled=dev.type == "cuda")
-    tot_w_ok = tot_w_n = tot_obj_se = tot_obj_n = 0.0
+    tot_w_ok = tot_w_n = tot_w_bce = tot_obj_se = tot_obj_n = 0.0
+    ep_means = []
     for a in range(0, len(indices), bs_traj):
         ids = indices[a:a + bs_traj]
         items = [eval_data[i] for i in ids]
@@ -356,32 +484,51 @@ def eval_mapprobe_trajs(model, probe, eval_data, eval_lab, indices, dev, eval_lo
         B, T = A.shape
         wall_all = torch.from_numpy((eval_lab["layout"][ids] == 0).reshape(B, 81)).to(dev)
         tvec_all = torch.from_numpy(eval_lab["targets_vec"][ids]).float().to(dev)
+        ep_p_sum = torch.zeros((B, 81), dtype=torch.float64)
+        ep_p_cnt = 0
         with ac():
             H = model.encoder(img).float()
-            feats_all = pred.full_pass(H, A, P)[0].float() if hasattr(pred, "full_pass") else None
+            full_out = pred.full_pass(H, A, P) if hasattr(pred, "full_pass") else None
             for c0 in range(eval_lo, T - 1, 64):
                 ts = torch.arange(c0, min(c0 + 64, T - 1), device=dev)[None].expand(B, -1)
                 ar = torch.arange(B, device=dev)[:, None]
-                h = feats_all[ar, ts] if feats_all is not None else pred.features(H, A, P, ts, OI, gen)[0].float()
-                st = torch.cat([h, H[ar, ts]], dim=-1)                   # [h_t, z_t]
+                st = _extract_natural_state_batch(model, H, A, P, ts, OI=OI, gen=gen, full_out=full_out)
                 lw, lv = probe(st, P[ar, ts])
-                w = wall_all[:, None, :].expand_as(lw)
-                tot_w_ok += ((lw.float() > 0) == w).sum().item()
+                lw_f = lw.float()
+                w = wall_all[:, None, :].expand_as(lw_f)
+                tot_w_ok += ((lw_f > 0) == w).sum().item()
+                tot_w_bce += F.binary_cross_entropy_with_logits(lw_f, w.float(), reduction="sum").item()
                 tot_w_n += w.numel()
                 tot_obj_se += ((lv.float() - tvec_all[ar, ts]) ** 2).sum(-1).sum().item()
                 tot_obj_n += tvec_all[ar, ts].shape[0] * tvec_all[ar, ts].shape[1] * 3
-    return {"walls_acc": tot_w_ok / max(tot_w_n, 1), "objects_mse": tot_obj_se / max(tot_obj_n, 1),
-            "n_episodes": len(indices), "n_wall_preds": int(tot_w_n), "n_obj_preds": int(tot_obj_n)}
+                ep_p_sum += torch.sigmoid(lw_f).double().sum(dim=1).cpu()
+                ep_p_cnt += ts.shape[1]
+        ep_means.append(ep_p_sum / max(ep_p_cnt, 1))
+    ep_mat = torch.cat(ep_means, dim=0) if ep_means else torch.zeros((0, 81))
+    ep_std = float(ep_mat.std(dim=0).mean().item()) if ep_mat.shape[0] > 1 else 0.0
+    return {
+        "walls_acc": tot_w_ok / max(tot_w_n, 1),
+        "walls_bce_mean": tot_w_bce / max(tot_w_n, 1),
+        "walls_across_ep_std": ep_std,
+        "objects_mse": tot_obj_se / max(tot_obj_n, 1),
+        "n_episodes": len(indices),
+        "n_wall_preds": int(tot_w_n),
+        "n_obj_preds": int(tot_obj_n),
+    }
 
 
-def train_and_eval_mapprobe(model, train_data, train_lab, val_data, val_lab, eval_data, eval_lab, dev,
-                            max_steps=100000, bs=256, per_traj=64, eval_every=1000, eval_lo=500,
-                            eval_groups=None, seed=0):
-    """End-to-end cached MapProbe training to validation plateau + evaluation on all/seen/unseen eval episodes."""
+def train_and_eval_mapprobe(
+    model, train_data, train_lab, val_data, val_lab, eval_data, eval_lab, dev,
+    max_steps=30000, bs=256, per_traj=64, eval_every=2000, eval_lo=500,
+    eval_groups=None, obj_probe_pose=True, seed=0,
+):
+    """End-to-end cached MapProbe training with fixed step budget + evaluation on all/seen/unseen eval episodes."""
     tr_pool = extract_state_pool(model, train_data, train_lab, dev, per_traj=per_traj, lo=0, seed=seed)
     val_pool = extract_state_pool(model, val_data, val_lab, dev, per_traj=per_traj, lo=eval_lo, seed=seed + 1)
-    probe, info = train_mapprobe_plateau(tr_pool, val_pool, dev, max_steps=max_steps, bs=bs,
-                                         eval_every=eval_every, seed=seed)
+    probe, info = train_mapprobe_fixed(
+        tr_pool, val_pool, dev, steps=max_steps, bs=bs, eval_every=eval_every,
+        obj_probe_pose=obj_probe_pose, seed=seed,
+    )
     if eval_groups is None:
         scores = {"all": eval_mapprobe_trajs(model, probe, eval_data, eval_lab, list(range(len(eval_data))),
                                              dev, eval_lo=eval_lo, seed=seed)}
@@ -395,6 +542,8 @@ def train_and_eval_mapprobe(model, train_data, train_lab, val_data, val_lab, eva
         scores["all"] = {
             "walls_acc": (scores["seen"]["walls_acc"] * scores["seen"]["n_wall_preds"]
                           + scores["unseen"]["walls_acc"] * scores["unseen"]["n_wall_preds"]) / max(nw, 1),
+            "walls_bce_mean": (scores["seen"]["walls_bce_mean"] * scores["seen"]["n_wall_preds"]
+                               + scores["unseen"]["walls_bce_mean"] * scores["unseen"]["n_wall_preds"]) / max(nw, 1),
             "objects_mse": (scores["seen"]["objects_mse"] * scores["seen"]["n_obj_preds"]
                             + scores["unseen"]["objects_mse"] * scores["unseen"]["n_obj_preds"]) / max(no, 1),
             "n_episodes": scores["seen"]["n_episodes"] + scores["unseen"]["n_episodes"],
@@ -422,9 +571,13 @@ def main():
     ap.add_argument("cmd", choices=["zprobe", "mapprobe"])
     ap.add_argument("run")
     ap.add_argument("--out", required=True)
-    ap.add_argument("--steps", type=int, default=100000, help="zprobe steps (default 10000 if set) or mapprobe max steps")
+    ap.add_argument("--steps", type=int, default=30000,
+                    help="zprobe steps (default 10000 if set) or mapprobe fixed training budget (identical across models)")
+    ap.add_argument("--eval_every", type=int, default=2000)
     ap.add_argument("--per_traj", type=int, default=64)
     ap.add_argument("--n_eval", type=int, default=None)
+    ap.add_argument("--obj_probe_pose", action=argparse.BooleanOptionalAction, default=True,
+                    help="include pose in ObjectsProbe (default True until user approves matching pydreamer False)")
     ap.add_argument("--dev", default="cuda")
     a = ap.parse_args()
     dev = torch.device(a.dev)
@@ -437,7 +590,7 @@ def main():
     ev_lab = ds.load_labels(ev_names, "eval", keys=("vis", "layout", "targets_pos", "targets_vec"))
     if a.cmd == "zprobe":
         timg, tmeta, _ = load_pool("train", dev)
-        zsteps = a.steps if a.steps != 100000 else 10000
+        zsteps = a.steps if a.steps != 30000 else 10000
         probe = train_zprobe(m, timg, tmeta, dev, steps=zsteps)
         fr = eval_zprobe_freerun(m, probe, ev_data, ev_lab, list(range(len(ev_names))), dev)
         res = {"run": name, "variant": variant, "probe_steps": zsteps, "n_eval": len(ev_names),
@@ -447,16 +600,30 @@ def main():
         tr_lab = ds.load_labels(man["train"], "train", keys=("layout", "targets_vec"))
         va_data = ds.TrajData(man["val"], "val", with_oracle=wo, with_geom=wg)
         va_lab = ds.load_labels(man["val"], "val", keys=("layout", "targets_vec"))
-        groups_raw = json.load(open("data_mm/9x9/eval_layout_groups.json"))
+        groups_raw = json.load(open(os.path.join(ds.ROOT, "eval_layout_groups.json")))
         pos = {n: i for i, n in enumerate(ev_names)}
         eval_groups = {g: sorted(pos[n] for n in groups_raw[g] if n in pos) for g in ("seen", "unseen")}
+        sdim, sdesc = natural_state_dim(m)
         _, scores, info = train_and_eval_mapprobe(
             m, tr_data, tr_lab, va_data, va_lab, ev_data, ev_lab, dev,
-            max_steps=a.steps, per_traj=a.per_traj, eval_groups=eval_groups,
+            max_steps=a.steps, per_traj=a.per_traj, eval_every=a.eval_every,
+            eval_groups=eval_groups, obj_probe_pose=a.obj_probe_pose,
         )
-        res = {"run": name, "variant": variant, "n_train_traj": len(man["train"]), "n_val_traj": len(man["val"]),
-               "n_eval": len(ev_names), "probe_arch": "4x1024_LN_SiLU", "state": "[h_t, z_t] + pose",
-               "plateau": info, "mapprobe": scores, "minutes": (time.time() - t0) / 60}
+        res = {
+            "run": name,
+            "variant": variant,
+            "n_train_traj": len(man["train"]),
+            "n_val_traj": len(man["val"]),
+            "n_eval": len(ev_names),
+            "probe_arch": "separate_4x1024_LN_SiLU_walls_and_objects",
+            "state": sdesc,
+            "state_dim": sdim,
+            "walls_probe_pose": True,
+            "obj_probe_pose": bool(a.obj_probe_pose),
+            "training": info,
+            "mapprobe": scores,
+            "minutes": (time.time() - t0) / 60,
+        }
     os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
     json.dump(res, open(a.out, "w"), indent=2)
     print(f"PROBE_DONE {a.cmd} {name} -> {a.out} ({res['minutes']:.1f} min)", flush=True)
