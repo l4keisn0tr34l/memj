@@ -125,5 +125,43 @@ if ro:
             ok = len(d) == 3 and bool((d > spread).all())
             out.append(f"- {NAMES[x]} - E-real per seed ({','.join(map(str, ss))}): " + ", ".join(f"{100 * z:+.1f}" for z in d)
                        + f" pp; spread {100 * spread:.2f} pp; meets the bar: " + ("yes" if ok else "no" if len(d) == 3 else "not yet (needs 3 seeds)"))
+
+rk_specs = [
+    ("B learned (pose)", "results/mm_picker_diag/mm_B_s0_tf_vs_fr.json"),
+    ("B without pose", "results/mm_picker_diag/mm_Bc_s0_tf_vs_fr.json"),
+    ("Bh soft-to-hard", "results/mm_picker_diag/mm_Bh_s0_tf_vs_fr.json"),
+    ("Bh soft-to-hard (real-only)", "results/mm_picker_diag/mm_Bh_s0_real_only_tf_vs_fr.json"),
+    ("E random (empirical)", "results/mm_picker_diag/mm_E_s0_tf_vs_fr.json"),
+]
+rk_loaded = [(lbl, json.load(open(p))) for lbl, p in rk_specs if os.path.exists(p)]
+if rk_loaded:
+    out += ["", "## Picker rank diagnostic (Seed 0, 102 test rollouts): tie-aware max-coverage & single d_best vs. random chance / E", "",
+            "| variant | TF tie-aware Top-8 / Med | FR tie-aware Top-8 / Med | FR tie-aware h=1 → h=100 | TF single d_best Top-8 / Med | FR single d_best Top-8 / Med | Miss Top-1 imag (h 51-100) |",
+            "|---|---:|---:|---:|---:|---:|---:|"]
+    ch_ref = None
+    for lbl, d in rk_loaded:
+        ft = d.get("freerun_tied_max_cov_pre_t0", {})
+        tt = d.get("teacher_forced_tied_max_cov_pre_t0", {})
+        fs = d["freerun_d_best_pre_t0"]["overall_h1_100"]
+        ts = d["teacher_forced_d_best_pre_t0"]["overall_h1_100"]
+        m51 = d["freerun_miss_top1_origin"]["h51_100"]["miss_top1_imag_pct"] * 100
+        if ft and tt:
+            ft_o, tt_o = ft["overall_h1_100"], tt["overall_h1_100"]
+            h1 = ft["by_horizon"]["1"]["pct_top8"] * 100
+            h100 = ft["by_horizon"]["100"]["pct_top8"] * 100
+            tied_tf = f"{tt_o['pct_top8']*100:.1f}% / {tt_o['median']:.0f}"
+            tied_fr = f"{ft_o['pct_top8']*100:.1f}% / {ft_o['median']:.0f}"
+            tied_h = f"{h1:.1f}% → {h100:.1f}%"
+            if ch_ref is None and not d.get("real_only") and "random_chance_baseline" in d:
+                ch_ref = d["random_chance_baseline"]["overall_h1_100"]
+        else:
+            tied_tf = tied_fr = tied_h = "—"
+        out.append(f"| {lbl} | {tied_tf} | {tied_fr} | {tied_h} | "
+                   f"{ts['pct_top8']*100:.1f}% / {ts['median']:.0f} | {fs['pct_top8']*100:.1f}% / {fs['median']:.0f} | {m51:.1f}% |")
+    if ch_ref:
+        out.append(f"| *exact random chance (hypergeometric, mean {ch_ref['n_ties']:.1f} ties)* | "
+                   f"{ch_ref['tied_top8']*100:.1f}% / E={ch_ref['tied_exp_rank']:.0f} | "
+                   f"{ch_ref['tied_top8']*100:.1f}% / E={ch_ref['tied_exp_rank']:.0f} | — | "
+                   f"{ch_ref['single_top8']*100:.2f}% / — | {ch_ref['single_top8']*100:.2f}% / — | — |")
 open("results/mm_test_table.md", "w").write("\n".join(out) + "\n")
 print("\n".join(out))

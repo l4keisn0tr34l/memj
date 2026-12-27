@@ -20,7 +20,7 @@ export MPLCONFIGDIR=/tmp/mpl
 export PYTHONPATH=/home/aarnav/attjep
 JUDGE=$($PY -c "import json; print(json.load(open('runs_mm/judge_selected.json'))['path'])")
 
-VARIANTS="${VARIANTS:-A B Bc}"
+VARIANTS="${VARIANTS:-A B Bc Bh}"
 mkdir -p logs/runs_mm_lam001 runs_mm_lam001 results/mm_val results/mm_test_lam001 \
          results/mm_picker_diag_val results/mm_picker_diag_lam001 \
          figures/mm_picker_diag_val figures/mm_picker_diag_lam001

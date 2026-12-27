@@ -53,6 +53,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("run")
     ap.add_argument("--split", choices=("eval", "val"), default="eval")
+    ap.add_argument("--real_only", action="store_true", help="restrict FR rollout + ranking candidates to real steps < t0")
     ap.add_argument("--tag", default=None, help="output filename stem (defaults to run basename)")
     ap.add_argument("--n_traj", type=int, default=34)
     ap.add_argument("--out_json", default=None)
@@ -66,7 +67,7 @@ def main():
         torch.set_num_threads(4)
 
     m, variant, name = load_run(args.run, dev)
-    stem = args.tag or name
+    stem = args.tag or (f"{name}_real_only" if args.real_only else name)
     man = ds.load_manifest()
     names = man[args.split][:args.n_traj]
     data = ds.TrajData(names, args.split, with_oracle=False)
@@ -102,98 +103,105 @@ def main():
     miss1_tot_h = np.zeros(HORIZON, dtype=np.int64)
     miss1_top1_imag_h = np.zeros(HORIZON, dtype=np.int64)
 
-    with torch.no_grad():
-        for a in range(0, len(names), 4):
-            ids = list(range(a, min(a + 4, len(names))))
-            items = [data[i] for i in ids]
-            img = torch.stack([it["image"] for it in items]).to(dev)
-            A = torch.stack([it["act"] for it in items]).to(dev)
-            P = torch.stack([it["pose"] for it in items]).to(dev)
-            Hreal = m.encoder(img).float()
-            B_sz, T = A.shape
-            rows = torch.arange(B_sz, device=dev).repeat_interleave(nt)
-            t0 = torch.tensor(list(T0S) * B_sz, device=dev)
-            R = rows.shape[0]
-            rr = torch.arange(R, device=dev)
+    t0_groups = [(s0,) for s0 in T0S] if args.real_only else [T0S]
+    try:
+        with torch.no_grad():
+            for a in range(0, len(names), 4):
+                ids = list(range(a, min(a + 4, len(names))))
+                items = [data[i] for i in ids]
+                img = torch.stack([it["image"] for it in items]).to(dev)
+                A = torch.stack([it["act"] for it in items]).to(dev)
+                P = torch.stack([it["pose"] for it in items]).to(dev)
+                Hreal = m.encoder(img).float()
+                B_sz, T = A.shape
+                vis_np = [unpack_vis(lab["vis"][i]).reshape(T, 81) for i in ids]
 
-            vis_np = [unpack_vis(lab["vis"][i]).reshape(T, 81) for i in ids]
-            age_np = np.stack([seen_age_freerun(vis_np[b], s0, HORIZON) for b in range(B_sz) for s0 in T0S])
+                for t0_sub in t0_groups:
+                    m.predictor.real_upto = (t0_sub[0] - 1) if args.real_only else None
+                    nt_sub = len(t0_sub)
+                    rows = torch.arange(B_sz, device=dev).repeat_interleave(nt_sub)
+                    t0 = torch.tensor(list(t0_sub) * B_sz, device=dev)
+                    R = rows.shape[0]
+                    rr = torch.arange(R, device=dev)
+                    age_np = np.stack([seen_age_freerun(vis_np[b], s0, HORIZON) for b in range(B_sz) for s0 in t0_sub])
 
-            H_fr = Hreal[rows].clone()
-            H_tf = Hreal[rows]
-            Ar, Pr = A[rows], P[rows]
-            for i in range(HORIZON):
-                s = t0 + i
-                t_idx = (s - 1)[:, None]
-                sc_fr_all = scorer_logits_all(m.predictor, H_fr, Ar, Pr, t_idx, gen=gen).cpu().numpy()
-                sc_tf_all = scorer_logits_all(m.predictor, H_tf, Ar, Pr, t_idx, gen=gen_tf).cpu().numpy()
-                if m.predictor.retrieval == "random":
-                    # Advance gen_tf once per step just like features() advances gen
-                    _ = torch.rand((R, 1, T), device=dev, generator=gen_tf)
+                    H_fr = Hreal[rows].clone()
+                    H_tf = Hreal[rows]
+                    Ar, Pr = A[rows], P[rows]
+                    for i in range(HORIZON):
+                        s = t0 + i
+                        t_idx = (s - 1)[:, None]
+                        sc_fr_all = scorer_logits_all(m.predictor, H_fr, Ar, Pr, t_idx, gen=gen).cpu().numpy()
+                        sc_tf_all = scorer_logits_all(m.predictor, H_tf, Ar, Pr, t_idx, gen=gen_tf).cpu().numpy()
+                        if m.predictor.retrieval == "random":
+                            # Advance gen_tf once per step just like features() advances gen
+                            _ = torch.rand((R, 1, T), device=dev, generator=gen_tf)
 
-                h_feat, _ = m.predictor.features(H_fr, Ar, Pr, t_idx, None, gen)
-                H_fr[rr, s] = m.head(h_feat[:, 0]).float()
+                        h_feat, _ = m.predictor.features(H_fr, Ar, Pr, t_idx, None, gen)
+                        H_fr[rr, s] = m.head(h_feat[:, 0]).float()
 
-                for r_idx in range(R):
-                    b_i = int(rows[r_idx])
-                    t0_val = int(t0[r_idx])
-                    s_val = int(s[r_idx])
-                    jmax = s_val - 1 - W
-                    if jmax < 0:
-                        continue
-                    N = jmax + 1
-                    vis_ep = vis_np[b_i]
-                    seen_m = vis_ep[s_val] & (age_np[r_idx, i] > 0)
-                    if not seen_m.any():
-                        continue
+                        for r_idx in range(R):
+                            b_i = int(rows[r_idx])
+                            t0_val = int(t0[r_idx])
+                            s_val = int(s[r_idx])
+                            jmax = min(s_val - 1 - W, t0_val - 1) if args.real_only else (s_val - 1 - W)
+                            if jmax < 0:
+                                continue
+                            N = jmax + 1
+                            vis_ep = vis_np[b_i]
+                            seen_m = vis_ep[s_val] & (age_np[r_idx, i] > 0)
+                            if not seen_m.any():
+                                continue
 
-                    cov = (vis_ep[:N] & seen_m[None, :]).sum(axis=1)
-                    n_real = min(N, t0_val)
-                    rc = cov[:n_real]
-                    if len(rc) == 0 or rc.max() == 0:
-                        continue
-                    mx_cov = int(rc.max())
-                    ties = np.nonzero(rc == mx_cov)[0]
-                    m_ties = int(len(ties))
-                    d_best = int(ties[-1])
-                    d_best_any = N - 1 - int(np.argmax(cov[::-1]))
+                            cov = (vis_ep[:N] & seen_m[None, :]).sum(axis=1)
+                            n_real = min(N, t0_val)
+                            rc = cov[:n_real]
+                            if len(rc) == 0 or rc.max() == 0:
+                                continue
+                            mx_cov = int(rc.max())
+                            ties = np.nonzero(rc == mx_cov)[0]
+                            m_ties = int(len(ties))
+                            d_best = int(ties[-1])
+                            d_best_any = N - 1 - int(np.argmax(cov[::-1]))
 
-                    sc_fr = sc_fr_all[r_idx, :N]
-                    sc_tf = sc_tf_all[r_idx, :N]
-                    r_fr = 1 + int((sc_fr > sc_fr[d_best]).sum())
-                    r_tf = 1 + int((sc_tf > sc_tf[d_best]).sum())
-                    r_fr_tied = 1 + int((sc_fr > float(sc_fr[ties].max())).sum())
-                    r_tf_tied = 1 + int((sc_tf > float(sc_tf[ties].max())).sum())
-                    r_tf_any = 1 + int((sc_tf > sc_tf[d_best_any]).sum())
-                    r_fr_any = 1 + int((sc_fr > sc_fr[d_best_any]).sum())
+                            sc_fr = sc_fr_all[r_idx, :N]
+                            sc_tf = sc_tf_all[r_idx, :N]
+                            r_fr = 1 + int((sc_fr > sc_fr[d_best]).sum())
+                            r_tf = 1 + int((sc_tf > sc_tf[d_best]).sum())
+                            r_fr_tied = 1 + int((sc_fr > float(sc_fr[ties].max())).sum())
+                            r_tf_tied = 1 + int((sc_tf > float(sc_tf[ties].max())).sum())
+                            r_tf_any = 1 + int((sc_tf > sc_tf[d_best_any]).sum())
+                            r_fr_any = 1 + int((sc_fr > sc_fr[d_best_any]).sum())
 
-                    fr_ranks_h[i].append(r_fr)
-                    tf_ranks_h[i].append(r_tf)
-                    fr_tied_ranks_h[i].append(r_fr_tied)
-                    tf_tied_ranks_h[i].append(r_tf_tied)
-                    tf_any_ranks_h[i].append(r_tf_any)
-                    fr_any_ranks_h[i].append(r_fr_any)
+                            fr_ranks_h[i].append(r_fr)
+                            tf_ranks_h[i].append(r_tf)
+                            fr_tied_ranks_h[i].append(r_fr_tied)
+                            tf_tied_ranks_h[i].append(r_tf_tied)
+                            tf_any_ranks_h[i].append(r_tf_any)
+                            fr_any_ranks_h[i].append(r_fr_any)
 
-                    chance_cnt_h[i] += 1
-                    chance_sum_h["n_ties"][i] += m_ties
-                    chance_sum_h["tied_exp_rank"][i] += (N + 1.0) / (m_ties + 1.0)
-                    for k_ in (8, 20, 50):
-                        chance_sum_h[f"single_top{k_}"][i] += random_chance_topk(N, 1, k_)
-                        chance_sum_h[f"tied_top{k_}"][i] += random_chance_topk(N, m_ties, k_)
+                            chance_cnt_h[i] += 1
+                            chance_sum_h["n_ties"][i] += m_ties
+                            chance_sum_h["tied_exp_rank"][i] += (N + 1.0) / (m_ties + 1.0)
+                            for k_ in (8, 20, 50):
+                                chance_sum_h[f"single_top{k_}"][i] += random_chance_topk(N, 1, k_)
+                                chance_sum_h[f"tied_top{k_}"][i] += random_chance_topk(N, m_ties, k_)
 
-                    top1_j = int(np.argmax(sc_fr))
-                    is_real = top1_j < t0_val
-                    all_tot_h[i] += 1
-                    all_top1_real_h[i] += int(is_real)
-                    if r_fr > 8:
-                        miss_tot_h[i] += 1
-                        miss_top1_real_h[i] += int(is_real)
-                        miss_top1_imag_h[i] += int(not is_real)
-                    if r_fr > 1:
-                        miss1_tot_h[i] += 1
-                        miss1_top1_imag_h[i] += int(not is_real)
+                            top1_j = int(np.argmax(sc_fr))
+                            is_real = top1_j < t0_val
+                            all_tot_h[i] += 1
+                            all_top1_real_h[i] += int(is_real)
+                            if r_fr > 8:
+                                miss_tot_h[i] += 1
+                                miss_top1_real_h[i] += int(is_real)
+                                miss_top1_imag_h[i] += int(not is_real)
+                            if r_fr > 1:
+                                miss1_tot_h[i] += 1
+                                miss1_top1_imag_h[i] += int(not is_real)
 
-            print(f"[tf_vs_fr {name}] {min(a + 4, len(names))}/{len(names)} trajs ({time.time() - t_start:.1f}s)", flush=True)
+                print(f"[tf_vs_fr {stem}] {min(a + 4, len(names))}/{len(names)} trajs ({time.time() - t_start:.1f}s)", flush=True)
+    finally:
+        m.predictor.real_upto = None
 
     fr_all = np.concatenate(fr_ranks_h)
     tf_all = np.concatenate(tf_ranks_h)
@@ -256,6 +264,7 @@ def main():
         "variant": variant,
         "lm": float(m.lm),
         "split": args.split,
+        "real_only": bool(args.real_only),
         "n_rollouts": len(names) * nt,
         "freerun_d_best_pre_t0": {
             "overall_h1_100": rank_summary(fr_all),

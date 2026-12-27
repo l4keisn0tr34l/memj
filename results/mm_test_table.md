@@ -56,3 +56,13 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 |---|---|---|---|---|---|---|---|
 | B without pose | 79.9 | 79.9 | 79.6 | 85.6 | 0.349 | 80.3 | 79.7 |
 | Bh soft-to-hard | 80.6 | 80.8 | 80.2 | 86.0 | 0.400 | 81.2 | 80.7 |
+
+## Picker rank diagnostic (Seed 0, 102 test rollouts): tie-aware max-coverage & single d_best vs. random chance / E
+
+| variant | TF tie-aware Top-8 / Med | FR tie-aware Top-8 / Med | FR tie-aware h=1 → h=100 | TF single d_best Top-8 / Med | FR single d_best Top-8 / Med | Miss Top-1 imag (h 51-100) |
+|---|---:|---:|---:|---:|---:|---:|
+| B learned (pose) | 56.7% / 6 | 32.1% / 25 | 56.9% → 20.6% | 25.1% / 34 | 12.0% / 80 | 9.8% |
+| B without pose | 45.1% / 11 | 19.1% / 55 | 48.0% → 9.8% | 16.8% / 59 | 5.5% / 164 | 0.9% |
+| Bh soft-to-hard | 62.7% / 4 | 22.9% / 58 | 62.7% → 8.8% | 29.7% / 26 | 8.6% / 152 | 51.5% |
+| Bh soft-to-hard (real-only) | 64.0% / 4 | 27.7% / 39 | 62.7% → 12.7% | 30.6% / 24 | 10.4% / 117 | 0.0% |
+| *exact random chance (hypergeometric, mean 11.5 ties)* | 14.2% / E=119 | 14.2% / E=119 | — | 1.85% / — | 1.85% / — | — |
