@@ -1,17 +1,20 @@
 #!/usr/bin/env bash
-# Standalone overnight supervisor for the already-approved Memory Maze Seed-0 + lambda=0.01 pipeline.
+# Standalone overnight supervisor for the already-approved local Memory Maze pipeline.
 # Designed to run under `nohup` independently of any chat session. NEVER makes new research decisions,
-# NEVER launches seeds 1-2 (ALLOW_MM_SEEDS_1_2 gate), NEVER alters batch/model/schedule/lambda.
+# NEVER runs mm_lam001_post.sh on this PC (deferred to Arsh's GPUs), NEVER runs seeds 1-2 of any variant
+# other than the explicitly approved four runs (E s1, Bh s1, E s2, Bh s2 at λ=0), NEVER alters recipe.
 #
 # Steps (idempotent — skips any step whose done-marker already exists):
-#   1. Wait for Seed-0-only queue (mm_seed0_queue_finish.sh): E test_eval (once, no retrain), C, G.
+#   1. Wait for Seed-0-only queue (mm_seed0_queue_finish.sh): E test_eval (done), C (done), G.
 #      (Skips A, B, D, Bc, Bh; updates STATUS_MORNING.md + commits/pushes as each E/C/G lands.)
 #   2. scripts/mm_seed0_post.sh (A/B backfill, Geom s0, 9 MapProbes, E rank baseline, tables),
-#      ONLY if runs_mm/mm_G_s0/post_done exists.
+#      ONLY if runs_mm/mm_{E,C,G}_s0/post_done all exist.
 #   3. Full picker diagnostics (mm_picker_probs.py + mm_picker_tf_vs_fr.py, tie-aware + chance) on E s0.
-#   4. VARIANTS="A B Bh" scripts/mm_lam001_post.sh, ONLY after Step 2 succeeds (logs/mm_seed0_post.done).
-#   5. Final table regeneration (mm_test_table.md, mm_probe_table.md, mm_lam001_comparison.md),
-#      STATUS_MORNING.md, commit & push.
+#   4. Approved Seed 1-2 queue for E and Bh ONLY (λ=0, same recipe as seed 0), exact order:
+#        E:1 -> Bh:1 -> E:2 -> Bh:2
+#      ONLY after Step 2 succeeds (logs/mm_seed0_post.done). Nothing else passes the seed gate.
+#   5. Final table regeneration (mm_test_table.md with 3-seed paired E-real vs Bh mean ± std & >1 pp verdict,
+#      mm_probe_table.md, STATUS_MORNING.md), close seed gate, commit & push, and STOP (nothing else queued).
 #
 # Health checks run every 10 minutes via scripts/mm_overnight_health.py.
 # On ANY failure: stop launching new jobs (let a healthy running job finish), keep logs/PAUSE_GRID,
@@ -82,22 +85,26 @@ if [ "$DRY_RUN" = "1" ]; then
   else
     echo "  - WOULD RUN mm_picker_probs.py + mm_picker_tf_vs_fr.py on runs_mm/mm_E_s0"
   fi
-  echo "[Step 4] mm_lam001_post.sh with VARIANTS='A B Bh' (requires Step 2 logs/mm_seed0_post.done):"
-  if [ -f logs/mm_lam001_post.done ]; then
-    echo "  - SKIP (logs/mm_lam001_post.done exists)"
+  echo "[Step 4] Approved Seeds 1-2 of E and Bh ONLY (λ=0, order: E:1 -> Bh:1 -> E:2 -> Bh:2; requires Step 2 logs/mm_seed0_post.done):"
+  echo "  - NOTE: mm_lam001_post.sh is NOT run on this PC (deferred to Arsh's GPUs)."
+  if [ -f logs/mm_e_bh_seeds12.done ]; then
+    echo "  - SKIP (logs/mm_e_bh_seeds12.done exists)"
   else
-    for v in A B Bh; do
-      if [ -f "runs_mm_lam001/mm_${v}_s0/train_done.json" ]; then
-        echo "  - mm_${v}_s0 (λ=0.01): SKIP train (train_done present)"
-      elif [ "$v" = "A" ] && [ -f runs_mm_sweep/lam0.01/mm_A_s0/ckpt_latest.pt ]; then
-        echo "  - mm_A_s0 (λ=0.01): WOULD RESUME from 10k sweep checkpoint -> 50k"
+    for job in E:1 Bh:1 E:2 Bh:2; do
+      v="${job%%:*}"; s="${job##*:}"
+      td=$([ -f "runs_mm/mm_${v}_s${s}/train_done.json" ] && echo 1 || echo 0)
+      pd=$([ -f "runs_mm/mm_${v}_s${s}/post_done" ] && echo 1 || echo 0)
+      if [ "$td" = "1" ] && [ "$pd" = "1" ]; then
+        echo "  - mm_${v}_s${s} (λ=0): SKIP (train_done + post_done present)"
+      elif [ "$td" = "1" ] && [ "$pd" = "0" ]; then
+        echo "  - mm_${v}_s${s} (λ=0): SKIP train, WOULD RUN test_eval once"
       else
-        echo "  - mm_${v}_s0 (λ=0.01): WOULD RUN 50k train + val_eval + test_eval + picker diag"
+        echo "  - mm_${v}_s${s} (λ=0): WOULD RUN 50k train + test_eval"
       fi
     done
   fi
-  echo "[Step 5] Final tables + STATUS_MORNING.md + commit & push:"
-  echo "  - WOULD RUN after Step 4 (never acts on λ verdict; seeds 1-2 remain gated by ALLOW_MM_SEEDS_1_2)"
+  echo "[Step 5] Final tables (3-seed paired E-real vs Bh mean ± std & >1 pp verdict) + STATUS_MORNING.md + commit & push + STOP:"
+  echo "  - WOULD RUN after Step 4, close ALLOW_MM_E_BH_SEEDS_1_2, and STOP (nothing else queued; general seeds 1-2 remain gated by ALLOW_MM_SEEDS_1_2)"
   echo "=== Live Health Check Snapshot ==="
   $PY scripts/mm_overnight_health.py
   exit $?
@@ -175,7 +182,7 @@ wait_monitored() {
       update_tables_and_status "RUNNING" "$step_lbl" ""
       elapsed=0
     fi
-    sleep 30
+    sleep 30 9>&-
     elapsed=$((elapsed + 30))
   done
   wait "$pid"
@@ -184,7 +191,7 @@ wait_monitored() {
 
 # Clear any stale halt marker ONLY at fresh manual startup (never clears mid-run)
 rm -f logs/OVERNIGHT_HALT
-log "SUPERVISOR_STARTED pid=$$ (VARIANTS='A B Bh'; ALLOW_MM_SEEDS_1_2 absent)"
+log "SUPERVISOR_STARTED pid=$$ (plan: Seed-0 -> mm_seed0_post -> E s0 diag -> E:1,Bh:1,E:2,Bh:2 at λ=0 -> STOP; NO lam=0.01 locally)"
 check_health_or_halt "startup"
 update_tables_and_status "RUNNING" "step1_seed0_queue" ""
 
@@ -236,7 +243,7 @@ while true; do
     update_tables_and_status "RUNNING" "step1_seed0_queue" ""
     ELAPSED=0
   fi
-  sleep 30
+  sleep 30 9>&-
   ELAPSED=$((ELAPSED + 30))
 done
 
@@ -292,35 +299,89 @@ else
   log "STEP 3: SKIP (E s0 picker diagnostic JSONs already exist)"
 fi
 
-# ------------------------------------------------------------------ STEP 4: lambda = 0.01 (VARIANTS="A B Bh")
+# ------------------------------------------------------------------ STEP 4: Approved Seeds 1-2 of E and Bh ONLY (λ = 0)
+# Do NOT run mm_lam001_post.sh on this PC (deferred to Arsh's GPUs).
 if [ ! -f logs/mm_seed0_post.done ]; then
-  halt_on_failure "step4_lam001" "Refusing to run mm_lam001_post.sh: Step 2 done-marker missing"
+  halt_on_failure "step4_e_bh_seeds12" "Refusing to run E/Bh seeds 1-2: Step 2 done-marker (logs/mm_seed0_post.done) missing"
 fi
 
-if [ ! -f logs/mm_lam001_post.done ]; then
-  check_health_or_halt "step4_lam001"
-  log "STEP 4: Starting VARIANTS='A B Bh' scripts/mm_lam001_post.sh"
-  update_tables_and_status "RUNNING" "step4_lam001" ""
-  VARIANTS="A B Bh" bash scripts/mm_lam001_post.sh 9>&- &
-  CPID=$!
-  if ! wait_monitored "$CPID" "step4_lam001"; then
-    halt_on_failure "step4_lam001" "scripts/mm_lam001_post.sh exited non-zero"
+if [ ! -f logs/mm_e_bh_seeds12.done ]; then
+  check_health_or_halt "step4_e_bh_seeds12"
+  JUDGE=$($PY -c "import json; print(json.load(open('runs_mm/judge_selected.json'))['path'])")
+  touch logs/ALLOW_MM_E_BH_SEEDS_1_2
+  log "STEP 4: Starting approved 4-run queue (E:1 -> Bh:1 -> E:2 -> Bh:2, λ=0; ALLOW_MM_SEEDS_1_2 remains absent; NO lam=0.01)"
+  update_tables_and_status "RUNNING" "step4_e_bh_seeds12" ""
+  echo "[$(ts)] START_E_BH_SEEDS_1_2 (jobs=E:1,Bh:1,E:2,Bh:2 lm=0)" >> logs/mm_e_bh_seeds12_queue.log
+  $PY -m pilot_mm.queue \
+    --jobs "E:1,Bh:1,E:2,Bh:2" \
+    --max_seed 0 \
+    --allow_e_bh_seeds_1_2 \
+    --lm 0 \
+    --steps 50000 \
+    --parallel 1 \
+    --out runs_mm \
+    --logs logs/runs_mm \
+    --post "$PY -m pilot_mm.test_eval {run} --judge $JUDGE --out results/mm_test" >> logs/mm_e_bh_seeds12_queue.log 2>&1 9>&- &
+  QPID=$!
+
+  SEEN_E1=$([ -f results/mm_test/mm_E_s1.json ] && echo 1 || echo 0)
+  SEEN_BH1=$([ -f results/mm_test/mm_Bh_s1.json ] && echo 1 || echo 0)
+  SEEN_E2=$([ -f results/mm_test/mm_E_s2.json ] && echo 1 || echo 0)
+  SEEN_BH2=$([ -f results/mm_test/mm_Bh_s2.json ] && echo 1 || echo 0)
+  ELAPSED=0
+  while is_pid_running "$QPID"; do
+    touch logs/PAUSE_GRID
+    if [ "$SEEN_E1" = "0" ] && [ -f results/mm_test/mm_E_s1.json ]; then
+      SEEN_E1=1
+      log "MILESTONE: mm_E_s1 test_eval completed"
+      update_tables_and_status "RUNNING" "step4_E_s1_done" ""
+      commit_milestone "Overnight milestone: mm_E_s1 completed (λ=0)" 1
+    fi
+    if [ "$SEEN_BH1" = "0" ] && [ -f results/mm_test/mm_Bh_s1.json ]; then
+      SEEN_BH1=1
+      log "MILESTONE: mm_Bh_s1 test_eval completed"
+      update_tables_and_status "RUNNING" "step4_Bh_s1_done" ""
+      commit_milestone "Overnight milestone: mm_Bh_s1 completed (2-seed E-real vs Bh updated)" 1
+    fi
+    if [ "$SEEN_E2" = "0" ] && [ -f results/mm_test/mm_E_s2.json ]; then
+      SEEN_E2=1
+      log "MILESTONE: mm_E_s2 test_eval completed"
+      update_tables_and_status "RUNNING" "step4_E_s2_done" ""
+      commit_milestone "Overnight milestone: mm_E_s2 completed (λ=0)" 1
+    fi
+    if [ "$SEEN_BH2" = "0" ] && [ -f results/mm_test/mm_Bh_s2.json ]; then
+      SEEN_BH2=1
+      log "MILESTONE: mm_Bh_s2 test_eval completed"
+      update_tables_and_status "RUNNING" "step4_Bh_s2_done" ""
+      commit_milestone "Overnight milestone: mm_Bh_s2 completed (3-seed E-real vs Bh complete)" 1
+    fi
+    if [ "$ELAPSED" -ge 600 ]; then
+      check_health_or_halt "step4_e_bh_seeds12"
+      update_tables_and_status "RUNNING" "step4_e_bh_seeds12" ""
+      ELAPSED=0
+    fi
+    sleep 30 9>&-
+    ELAPSED=$((ELAPSED + 30))
+  done
+  if ! wait "$QPID"; then
+    halt_on_failure "step4_e_bh_seeds12" "Approved E/Bh seeds 1-2 queue exited non-zero"
   fi
-  if [ ! -f results/mm_lam001_decision.json ]; then
-    halt_on_failure "step4_lam001" "results/mm_lam001_decision.json missing after mm_lam001_post.sh"
-  fi
-  touch logs/mm_lam001_post.done
-  log "MILESTONE: Step 4 (lambda=0.01 A B Bh + validation verdict) completed"
-  update_tables_and_status "RUNNING" "step4_done" ""
-  commit_milestone "Overnight milestone: lambda=0.01 Seed-0 (A B Bh) + validation verdict" 1
+  for req_job in mm_E_s1 mm_Bh_s1 mm_E_s2 mm_Bh_s2; do
+    if [ ! -f "runs_mm/${req_job}/post_done" ] || [ ! -f "results/mm_test/${req_job}.json" ]; then
+      halt_on_failure "step4_e_bh_seeds12" "${req_job} missing post_done or test JSON after queue exit"
+    fi
+  done
+  touch logs/mm_e_bh_seeds12.done
+  log "MILESTONE: Step 4 (approved E:1, Bh:1, E:2, Bh:2 at λ=0) completed"
 else
-  log "STEP 4: SKIP (logs/mm_lam001_post.done exists)"
+  log "STEP 4: SKIP (logs/mm_e_bh_seeds12.done exists)"
 fi
 
-# ------------------------------------------------------------------ STEP 5: Final Tables, Report, Commit & Push
-log "STEP 5: Regenerating final tables, STATUS_MORNING.md, commit & push"
-update_tables_and_status "COMPLETED" "step5_complete" ""
-commit_milestone "Overnight pipeline complete: Seed-0 + Geom + MapProbe + E diag + lambda=0.01 (A B Bh)" 1
+# ------------------------------------------------------------------ STEP 5: Final Tables, Close Gate, Commit & Push, STOP
+rm -f logs/ALLOW_MM_E_BH_SEEDS_1_2
+log "STEP 5: Regenerating final tables (3-seed E-real vs Bh mean ± std & >1 pp verdict), STATUS_MORNING.md, commit & push, then STOP"
+update_tables_and_status "COMPLETED_STOPPED" "step5_complete_stopped" ""
+commit_milestone "Local pipeline complete: Seed-0 + Geom + MapProbe + 3-seed E vs Bh (λ=0); stopped" 1
 touch logs/mm_overnight.done
 touch logs/PAUSE_GRID
-log "OVERNIGHT_PIPELINE_COMPLETE (PAUSE_GRID kept; seeds 1-2 gated behind ALLOW_MM_SEEDS_1_2)"
+log "OVERNIGHT_PIPELINE_COMPLETE_STOPPED (nothing else queued; PAUSE_GRID kept; ALLOW_MM_E_BH_SEEDS_1_2 removed; ALLOW_MM_SEEDS_1_2 absent)"

@@ -78,6 +78,14 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 
 **Seed-0 plain verdict:** B and Bh beat E-real (79.28%) by >1 pp on seed 0 (B (+1.38 pp), Bh (+1.56 pp); single seed; Memory Maze seed spread not yet known).
 
+## Paired E-real vs. Bh across seeds (λ = 0, free-run h 1-100, normal & real-only)
+
+| seed | E normal (%) | E-real (%) | Bh normal (%) | Δ(Bh normal − E-real) (pp) | Bh real-only (%) | Δ(Bh real-only − E-real) (pp) |
+|---|---:|---:|---:|---:|---:|---:|
+| 0 | 79.27 | 79.28 | 80.60 | +1.32 | 80.85 | +1.56 |
+
+**Paired E-real vs. Bh >1 pp verdict (seed 0 only):** Bh normal = `+1.32 pp`, Bh real-only = `+1.56 pp` (single seed; Memory Maze seed spread not yet known).
+
 Success bar for the variants without pose (Bc, Bh): beat E-real on free-run accuracy (1-100) in every seed by more than the seed spread (std of the per-seed paired differences X - E-real).
 
 - B without pose - E-real per seed (0): +0.6 pp; spread nan pp; meets the bar: not yet (needs 3 seeds)

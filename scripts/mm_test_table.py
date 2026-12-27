@@ -137,8 +137,62 @@ if ro:
                     any_gt1.append(f"{v} ({best_d:+.2f} pp)")
                 out.append(f"| {NAMES[v]} | {100*nv:.2f} | {dn:+.2f} | {r_str} | {dr_str} | {'yes' if best_d > 1.0 else 'no'} |")
             out.append("")
-            out.append(f"**Seed-0 plain verdict — any learned picker beats E-real ({100*er0:.2f}%) by > 1.0 pp:** "
-                       + (f"YES ({', '.join(any_gt1)})." if any_gt1 else "NO."))
+            if any_gt1:
+                names_only = [x.split(" (")[0] for x in any_gt1]
+                joined = " and ".join(names_only) if len(names_only) <= 2 else ", ".join(names_only[:-1]) + f", and {names_only[-1]}"
+                detail = ", ".join(any_gt1)
+                verdict_str = f"{joined} beat E-real ({100*er0:.2f}%) by >1 pp on seed 0 ({detail}; single seed; Memory Maze seed spread not yet known)."
+            else:
+                verdict_str = f"No learned picker beats E-real ({100*er0:.2f}%) by >1 pp on seed 0 (single seed; Memory Maze seed spread not yet known)."
+            out.append(f"**Seed-0 plain verdict:** {verdict_str}")
+
+        # Per-seed paired comparison: E-real vs Bh (normal and real-only), mean ± paired-diff std, >1 pp verdict
+        if "Bh" in R:
+            paired_seeds = sorted(set(R["Bh"]) & set(R["E"]))
+            if paired_seeds:
+                out += [
+                    "",
+                    "## Paired E-real vs. Bh across seeds (λ = 0, free-run h 1-100, normal & real-only)",
+                    "",
+                    "| seed | E normal (%) | E-real (%) | Bh normal (%) | Δ(Bh normal − E-real) (pp) | Bh real-only (%) | Δ(Bh real-only − E-real) (pp) |",
+                    "|---|---:|---:|---:|---:|---:|---:|",
+                ]
+                e_norms, e_reals, bh_norms, bh_reals, d_norms, d_reals = [], [], [], [], [], []
+                for s in paired_seeds:
+                    en = 100.0 * R["E"][s]["freerun"]["all"]["tile_all_h1_100"]
+                    er = 100.0 * R["E"][s]["freerun_real_only"]["all"]["tile_all_h1_100"]
+                    bn = 100.0 * R["Bh"][s]["freerun"]["all"]["tile_all_h1_100"]
+                    br = 100.0 * R["Bh"][s]["freerun_real_only"]["all"]["tile_all_h1_100"]
+                    dn, dr = bn - er, br - er
+                    e_norms.append(en); e_reals.append(er)
+                    bh_norms.append(bn); bh_reals.append(br)
+                    d_norms.append(dn); d_reals.append(dr)
+                    out.append(f"| {s} | {en:.2f} | {er:.2f} | {bn:.2f} | {dn:+.2f} | {br:.2f} | {dr:+.2f} |")
+                dn_a, dr_a = np.array(d_norms), np.array(d_reals)
+                if len(paired_seeds) >= 2:
+                    sn_s, sr_s = float(dn_a.std(ddof=1)), float(dr_a.std(ddof=1))
+                    sn_p, sr_p = float(dn_a.std(ddof=0)), float(dr_a.std(ddof=0))
+                    out.append(
+                        f"| **Mean ± paired std (ddof=1)** | {np.mean(e_norms):.2f} | {np.mean(e_reals):.2f} | "
+                        f"{np.mean(bh_norms):.2f} | **{dn_a.mean():+.2f} ± {sn_s:.2f}** | "
+                        f"{np.mean(bh_reals):.2f} | **{dr_a.mean():+.2f} ± {sr_s:.2f}** |"
+                    )
+                    out.append("")
+                    all_gt1_n = bool((dn_a > 1.0).all())
+                    all_gt1_r = bool((dr_a > 1.0).all())
+                    n_lbl = f"{len(paired_seeds)} seeds ({','.join(map(str, paired_seeds))})" + (" — complete" if len(paired_seeds) == 3 else " — partial, needs 3 seeds")
+                    out.append(
+                        f"**Paired E-real vs. Bh >1 pp verdict ({n_lbl}):** "
+                        f"Bh normal = `{dn_a.mean():+.2f} ± {sn_s:.2f} pp` (ddof=0: `±{sn_p:.2f} pp`; >1 pp in all seeds: {'YES' if all_gt1_n else 'NO'}); "
+                        f"Bh real-only = `{dr_a.mean():+.2f} ± {sr_s:.2f} pp` (ddof=0: `±{sr_p:.2f} pp`; >1 pp in all seeds: {'YES' if all_gt1_r else 'NO'})."
+                    )
+                else:
+                    out.append("")
+                    out.append(
+                        f"**Paired E-real vs. Bh >1 pp verdict (seed 0 only):** "
+                        f"Bh normal = `{dn_a[0]:+.2f} pp`, Bh real-only = `{dr_a[0]:+.2f} pp` "
+                        f"(single seed; Memory Maze seed spread not yet known)."
+                    )
 
         out += ["", "Success bar for the variants without pose (Bc, Bh): beat E-real on free-run accuracy (1-100) in "
                 "every seed by more than the seed spread (std of the per-seed paired differences X - E-real).", ""]

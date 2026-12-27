@@ -21,8 +21,10 @@ def main():
     ap.add_argument("--logs", default="logs/runs_mm")
     ap.add_argument("--extra", default="")
     ap.add_argument("--max_seed", type=int, default=0,
-                    help="hard gate: halt before starting any job with seed > max_seed unless --allow_multi_seed and logs/ALLOW_MM_SEEDS_1_2 exist")
+                    help="hard gate: halt before starting any job with seed > max_seed unless approved")
     ap.add_argument("--allow_multi_seed", action="store_true")
+    ap.add_argument("--allow_e_bh_seeds_1_2", action="store_true",
+                    help="scoped gate: allow ONLY (E,1), (Bh,1), (E,2), (Bh,2) when logs/ALLOW_MM_E_BH_SEEDS_1_2 and logs/mm_seed0_post.done exist")
     ap.add_argument("--post", default="", help="command run after each finished job, {run} = its run directory "
                     "(e.g. the test evaluation); one at a time, before the next job starts; one retry")
     a = ap.parse_args()
@@ -60,10 +62,18 @@ def main():
                 pending.clear()
                 break
             v, s = pending[0]
-            if s > a.max_seed and not (a.allow_multi_seed and os.path.exists("logs/ALLOW_MM_SEEDS_1_2")):
-                print(f"[{time.strftime('%H:%M:%S')}] HALTED before mm_{v}_s{s}: seed > {a.max_seed} requires explicit user approval (logs/ALLOW_MM_SEEDS_1_2)", flush=True)
-                pending.clear()
-                break
+            if s > a.max_seed:
+                allow_all = a.allow_multi_seed and os.path.exists("logs/ALLOW_MM_SEEDS_1_2")
+                allow_e_bh = (
+                    a.allow_e_bh_seeds_1_2
+                    and os.path.exists("logs/ALLOW_MM_E_BH_SEEDS_1_2")
+                    and os.path.exists("logs/mm_seed0_post.done")
+                    and (v, s) in {("E", 1), ("Bh", 1), ("E", 2), ("Bh", 2)}
+                )
+                if not (allow_all or allow_e_bh):
+                    print(f"[{time.strftime('%H:%M:%S')}] HALTED before mm_{v}_s{s}: seed > {a.max_seed} not permitted by seed gate", flush=True)
+                    pending.clear()
+                    break
             pending.pop(0)
             name = f"mm_{v}_s{s}"
             cmd = [sys.executable, "-m", "pilot_mm.train", "--variant", v, "--seed", str(s), "--steps", str(a.steps),

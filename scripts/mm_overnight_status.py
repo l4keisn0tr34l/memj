@@ -54,7 +54,9 @@ def main():
         f"- **Supervisor state:** `{args.state}`" + (f" (current/last step: `{args.step}`)" if args.step else ""),
         f"- **Failure / halt reason:** `{args.failure or 'None'}`",
         f"- **Guardrails:** `logs/PAUSE_GRID`={'present' if os.path.exists('logs/PAUSE_GRID') else 'MISSING'}, "
-        f"`logs/ALLOW_MM_SEEDS_1_2`={'present' if os.path.exists('logs/ALLOW_MM_SEEDS_1_2') else 'absent (seeds 1-2 gated)'}",
+        f"`logs/ALLOW_MM_SEEDS_1_2`={'present' if os.path.exists('logs/ALLOW_MM_SEEDS_1_2') else 'absent (general seeds 1-2 gated)'}, "
+        f"`logs/ALLOW_MM_E_BH_SEEDS_1_2`={'ACTIVE (E/Bh s1,s2 only)' if os.path.exists('logs/ALLOW_MM_E_BH_SEEDS_1_2') else 'inactive'}",
+        "- **Local plan:** Seed-0 pass (`A..G`) → `mm_seed0_post.sh` (`A/B` backfill, `Geom s0`, 9 `MapProbe`s) → `E s0` picker diags → **Seeds 1–2 of `E` and `Bh` only (`E:1, Bh:1, E:2, Bh:2`, `λ=0`)** → **STOP** (nothing else queued; `λ=0.01` & longer rollouts deferred to Arsh's GPUs).",
     ]
 
     gpu = h.get("gpu", {})
@@ -85,10 +87,11 @@ def main():
         ("mm_Geom_s0 (λ=0)", "results/mm_test/mm_Geom_s0.json"),
         ("Seed-0 Post (backfill + Geom + 9 MapProbes)", "logs/mm_seed0_post.done"),
         ("E s0 Picker Diagnostics (probs + TF-vs-FR)", "results/mm_picker_diag/mm_E_s0.json"),
-        ("mm_A_s0 (λ=0.01)", "results/mm_test_lam001/mm_A_s0.json"),
-        ("mm_B_s0 (λ=0.01)", "results/mm_test_lam001/mm_B_s0.json"),
-        ("mm_Bh_s0 (λ=0.01)", "results/mm_test_lam001/mm_Bh_s0.json"),
-        ("λ=0.01 Post + Validation Verdict", "logs/mm_lam001_post.done"),
+        ("mm_E_s1 (λ=0, approved E/Bh s1-2)", "results/mm_test/mm_E_s1.json"),
+        ("mm_Bh_s1 (λ=0, approved E/Bh s1-2)", "results/mm_test/mm_Bh_s1.json"),
+        ("mm_E_s2 (λ=0, approved E/Bh s1-2)", "results/mm_test/mm_E_s2.json"),
+        ("mm_Bh_s2 (λ=0, approved E/Bh s1-2)", "results/mm_test/mm_Bh_s2.json"),
+        ("Final 3-seed E vs Bh Complete (STOPPED)", "logs/mm_overnight.done"),
     ]
     for lbl, path in milestones:
         done = os.path.exists(path)
@@ -131,11 +134,10 @@ def main():
         "---",
         "",
         "## Needs Your Decision",
-        "1. **Seeds 1–2 & `λ` choice (NEVER auto-launched; `logs/ALLOW_MM_SEEDS_1_2` remains absent):**",
-        "   - If `λ = 0.01` passed the validation rule (`results/mm_lam001_decision.json`): choose **(a)** keep main 3-seed table at `λ = 0` and report `λ = 0.01` separately, or **(b)** switch main table to `λ = 0.01` and re-run Seed 0 of all variants.",
-        "   - Otherwise decide whether to launch Seeds 1–2 at `λ = 0` or pivot first to iso-frame longer training rollouts (`L = 32 > W = 16`, [LONGER_ROLLOUT_PROPOSAL.md](LONGER_ROLLOUT_PROPOSAL.md)).",
-        "2. **Post-Seed-0 pose framing (`F1` vs. `F3` only; `F2` is parked):** choose between **(F1)** truly pose-free visual world model (remove pose from `X`, `mtok`, and scorer) and **(F3)** privileged-pose training → pose-free deployment, informed by `E-real`, `Geom`, `C`, and `MapProbe`.",
-        "3. **Any failure above (if halted):** review the exact failure reason before restarting.",
+        "1. **3-seed `E-real` vs. `Bh` verdict (`λ = 0`, above):** once `E s1, Bh s1, E s2, Bh s2` finish, all local runs STOP (nothing else queued; `logs/ALLOW_MM_SEEDS_1_2` remains absent).",
+        "2. **Arsh's GPU queue (NOT run on this PC):** hand off the `λ = 0.01` experiment (`A B Bh`) and the iso-frame longer training rollout test (`L = 32 > W = 16`, [LONGER_ROLLOUT_PROPOSAL.md](LONGER_ROLLOUT_PROPOSAL.md)) to Arsh's GPUs.",
+        "3. **Post-Seed-0 pose framing (`F1` vs. `F3` only; `F2` is parked):** choose between **(F1)** truly pose-free visual world model (remove pose from `X`, `mtok`, and scorer) and **(F3)** privileged-pose training → pose-free deployment, informed by `E-real` (3 seeds), `Geom`, `C`, `G`, and `MapProbe`.",
+        "4. **Any failure above (if halted):** review the exact failure reason before restarting.",
     ]
 
     with open(args.out + ".tmp", "w") as f:

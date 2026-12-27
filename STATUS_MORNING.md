@@ -1,10 +1,11 @@
-# Overnight Status — 27 Dec 2026 14:11 IST
+# Overnight Status — 27 Dec 2026 14:20 IST
 
-- **Supervisor state:** `RUNNING` (current/last step: `step1_C_done`)
+- **Supervisor state:** `SUPERVISOR_STOPPED (watcher chain active)` (current/last step: `step1_mm_G_s0_training`)
 - **Failure / halt reason:** `None`
-- **Guardrails:** `logs/PAUSE_GRID`=present, `logs/ALLOW_MM_SEEDS_1_2`=absent (seeds 1-2 gated)
-- **Hardware:** GPU `60%` util, `3954/8192 MiB`, `57.7 °C` | Disk free: repo `820.9 GB`, C: `33.7 GB`
-- **Currently training:** `runs_mm/mm_G_s0` at step `0` (loss `0.13712306320667267`, stalled `0s`)
+- **Guardrails:** `logs/PAUSE_GRID`=present, `logs/ALLOW_MM_SEEDS_1_2`=absent (general seeds 1-2 gated), `logs/ALLOW_MM_E_BH_SEEDS_1_2`=inactive
+- **Local plan:** Seed-0 pass (`A..G`) → `mm_seed0_post.sh` (`A/B` backfill, `Geom s0`, 9 `MapProbe`s) → `E s0` picker diags → **Seeds 1–2 of `E` and `Bh` only (`E:1, Bh:1, E:2, Bh:2`, `λ=0`)** → **STOP** (nothing else queued; `λ=0.01` & longer rollouts deferred to Arsh's GPUs).
+- **Hardware:** GPU `65%` util, `3954/8192 MiB`, `63.2 °C` | Disk free: repo `820.8 GB`, C: `33.6 GB`
+- **Currently training:** `runs_mm/mm_G_s0` at step `1600` (loss `0.009136355482041836`, stalled `0s`)
 
 ## Completed Milestones (IST)
 
@@ -21,10 +22,11 @@
 | mm_Geom_s0 (λ=0) | pending | — |
 | Seed-0 Post (backfill + Geom + 9 MapProbes) | pending | — |
 | E s0 Picker Diagnostics (probs + TF-vs-FR) | pending | — |
-| mm_A_s0 (λ=0.01) | pending | — |
-| mm_B_s0 (λ=0.01) | pending | — |
-| mm_Bh_s0 (λ=0.01) | pending | — |
-| λ=0.01 Post + Validation Verdict | pending | — |
+| mm_E_s1 (λ=0, approved E/Bh s1-2) | pending | — |
+| mm_Bh_s1 (λ=0, approved E/Bh s1-2) | pending | — |
+| mm_E_s2 (λ=0, approved E/Bh s1-2) | pending | — |
+| mm_Bh_s2 (λ=0, approved E/Bh s1-2) | pending | — |
+| Final 3-seed E vs Bh Complete (STOPPED) | pending | — |
 
 ---
 
@@ -108,6 +110,14 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 
 **Seed-0 plain verdict:** B and Bh beat E-real (79.28%) by >1 pp on seed 0 (B (+1.38 pp), Bh (+1.56 pp); single seed; Memory Maze seed spread not yet known).
 
+## Paired E-real vs. Bh across seeds (λ = 0, free-run h 1-100, normal & real-only)
+
+| seed | E normal (%) | E-real (%) | Bh normal (%) | Δ(Bh normal − E-real) (pp) | Bh real-only (%) | Δ(Bh real-only − E-real) (pp) |
+|---|---:|---:|---:|---:|---:|---:|
+| 0 | 79.27 | 79.28 | 80.60 | +1.32 | 80.85 | +1.56 |
+
+**Paired E-real vs. Bh >1 pp verdict (seed 0 only):** Bh normal = `+1.32 pp`, Bh real-only = `+1.56 pp` (single seed; Memory Maze seed spread not yet known).
+
 Success bar for the variants without pose (Bc, Bh): beat E-real on free-run accuracy (1-100) in every seed by more than the seed spread (std of the per-seed paired differences X - E-real).
 
 - B without pose - E-real per seed (0): +0.6 pp; spread nan pp; meets the bar: not yet (needs 3 seeds)
@@ -126,8 +136,7 @@ Success bar for the variants without pose (Bc, Bh): beat E-real on free-run accu
 ---
 
 ## Needs Your Decision
-1. **Seeds 1–2 & `λ` choice (NEVER auto-launched; `logs/ALLOW_MM_SEEDS_1_2` remains absent):**
-   - If `λ = 0.01` passed the validation rule (`results/mm_lam001_decision.json`): choose **(a)** keep main 3-seed table at `λ = 0` and report `λ = 0.01` separately, or **(b)** switch main table to `λ = 0.01` and re-run Seed 0 of all variants.
-   - Otherwise decide whether to launch Seeds 1–2 at `λ = 0` or pivot first to iso-frame longer training rollouts (`L = 32 > W = 16`, [LONGER_ROLLOUT_PROPOSAL.md](LONGER_ROLLOUT_PROPOSAL.md)).
-2. **Post-Seed-0 pose framing (`F1` vs. `F3` only; `F2` is parked):** choose between **(F1)** truly pose-free visual world model (remove pose from `X`, `mtok`, and scorer) and **(F3)** privileged-pose training → pose-free deployment, informed by `E-real`, `Geom`, `C`, and `MapProbe`.
-3. **Any failure above (if halted):** review the exact failure reason before restarting.
+1. **3-seed `E-real` vs. `Bh` verdict (`λ = 0`, above):** once `E s1, Bh s1, E s2, Bh s2` finish, all local runs STOP (nothing else queued; `logs/ALLOW_MM_SEEDS_1_2` remains absent).
+2. **Arsh's GPU queue (NOT run on this PC):** hand off the `λ = 0.01` experiment (`A B Bh`) and the iso-frame longer training rollout test (`L = 32 > W = 16`, [LONGER_ROLLOUT_PROPOSAL.md](LONGER_ROLLOUT_PROPOSAL.md)) to Arsh's GPUs.
+3. **Post-Seed-0 pose framing (`F1` vs. `F3` only; `F2` is parked):** choose between **(F1)** truly pose-free visual world model (remove pose from `X`, `mtok`, and scorer) and **(F3)** privileged-pose training → pose-free deployment, informed by `E-real` (3 seeds), `Geom`, `C`, `G`, and `MapProbe`.
+4. **Any failure above (if halted):** review the exact failure reason before restarting.

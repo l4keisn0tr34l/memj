@@ -73,9 +73,9 @@ done
 touch logs/PAUSE_GRID
 echo "[$(ts) IST] SEED0_QUEUE_STOPPED_CLEANLY trigger=${TRIGGER} (PAUSE_GRID intact)" | tee -a "$LOG"
 
-if [ "$RUN_POST" = "--run-seed0-post" ] && [ -f runs_mm/mm_G_s0/post_done ]; then
-  echo "[$(ts) IST] mm_G_s0/post_done verified — chaining into scripts/mm_seed0_post.sh" | tee -a "$LOG"
+if [ "$RUN_POST" = "--run-seed0-post" ] && [ -f runs_mm/mm_E_s0/post_done ] && [ -f runs_mm/mm_C_s0/post_done ] && [ -f runs_mm/mm_G_s0/post_done ]; then
+  echo "[$(ts) IST] mm_{E,C,G}_s0/post_done verified — chaining into scripts/mm_seed0_post.sh (Seed-0 post -> E:1,Bh:1,E:2,Bh:2 -> STOP)" | tee -a "$LOG"
   bash scripts/mm_seed0_post.sh
 else
-  echo "[$(ts) IST] HALTED_WITHOUT_POST trigger=${TRIGGER} (mm_G_s0/post_done absent or --run-seed0-post not set; PAUSE_GRID intact)" | tee -a "$LOG"
+  echo "[$(ts) IST] HALTED_WITHOUT_POST trigger=${TRIGGER} (mm_{E,C,G}_s0/post_done absent or --run-seed0-post not set; PAUSE_GRID intact)" | tee -a "$LOG"
 fi

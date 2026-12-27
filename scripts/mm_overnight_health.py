@@ -175,22 +175,37 @@ def main():
                 if "Traceback (most recent call last):" in tail:
                     failures.append(f"FATAL_ERROR_IN_LOG ({log_cand})")
 
-    # Check permanent queue failures in the current queue session of logs/mm_main_queue.log
-    if os.path.exists("logs/mm_main_queue.log"):
-        qtext = open("logs/mm_main_queue.log", errors="ignore").read()
-        # Only inspect text after the most recent queue launch marker
-        markers = list(re.finditer(r"Seed-0 queue waiting|resuming Seed-0-only queue", qtext))
-        qtail = qtext[markers[-1].start():] if markers else qtext[-2000:]
-        m_fails = re.findall(r"all finished; failed:\s*(\[[^\]]+\])", qtail)
-        if m_fails and m_fails[-1] != "[]":
-            failures.append(f"QUEUE_PERMANENT_FAILURE ({m_fails[-1]})")
+    # Check permanent queue failures in the current queue session of main or E/Bh seeds 1-2 queue logs
+    for qlog, pat in (
+        ("logs/mm_main_queue.log", r"Seed-0 queue waiting|resuming Seed-0-only queue"),
+        ("logs/mm_e_bh_seeds12_queue.log", r"START_E_BH_SEEDS_1_2"),
+    ):
+        if os.path.exists(qlog):
+            qtext = open(qlog, errors="ignore").read()
+            markers = list(re.finditer(pat, qtext))
+            qtail = qtext[markers[-1].start():] if markers else qtext[-2000:]
+            m_fails = re.findall(r"all finished; failed:\s*(\[[^\]]+\])", qtail)
+            if m_fails and m_fails[-1] != "[]":
+                failures.append(f"QUEUE_PERMANENT_FAILURE ({qlog}: {m_fails[-1]})")
 
-    # 8. Unapproved Seed-1 check
-    allow_s1 = os.path.exists("logs/ALLOW_MM_SEEDS_1_2")
-    s1_dirs = sorted(glob.glob("runs_mm/mm_*_s1"))
-    s1_procs = [(p, c) for p, c in roots if re.search(r"--seed\s+[12]\b", c)]
-    if not allow_s1 and (s1_dirs or s1_procs):
-        failures.append(f"UNAPPROVED_SEED1 (dirs={s1_dirs}, procs={len(s1_procs)})")
+    # 8. Unapproved Seed-1/2 check (only E/Bh s1/s2 allowed after mm_seed0_post.done + ALLOW_MM_E_BH_SEEDS_1_2)
+    allow_all = os.path.exists("logs/ALLOW_MM_SEEDS_1_2")
+    allow_e_bh = os.path.exists("logs/ALLOW_MM_E_BH_SEEDS_1_2") and os.path.exists("logs/mm_seed0_post.done")
+    approved_dirs = {"runs_mm/mm_E_s1", "runs_mm/mm_Bh_s1", "runs_mm/mm_E_s2", "runs_mm/mm_Bh_s2"}
+    approved_pairs = {("E", "1"), ("Bh", "1"), ("E", "2"), ("Bh", "2")}
+    s12_dirs = sorted(set(glob.glob("runs_mm/mm_*_s1") + glob.glob("runs_mm/mm_*_s2")))
+    bad_dirs = [d for d in s12_dirs if not (allow_all or (allow_e_bh and d in approved_dirs))]
+    bad_procs = []
+    for p, c in roots:
+        ms = re.search(r"--seed\s+([1-9]\d*)\b", c)
+        if not ms:
+            continue
+        mv = re.search(r"--variant\s+(\S+)", c)
+        pair = (mv.group(1) if mv else "", ms.group(1))
+        if not (allow_all or (allow_e_bh and pair in approved_pairs)):
+            bad_procs.append((p, c))
+    if bad_dirs or bad_procs:
+        failures.append(f"UNAPPROVED_SEED1_2 (dirs={bad_dirs}, procs={len(bad_procs)})")
 
     info["ok"] = len(failures) == 0
     info["failures"] = failures
