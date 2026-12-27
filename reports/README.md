@@ -1,4 +1,4 @@
-# Reports (snapshot, refreshed 27 Dec 2026 06:12 IST)
+# Reports (snapshot, refreshed 27 Dec 2026 09:44 IST)
 
 - **PLAIN_SUMMARY.md**: start here. What we did and found, in plain language, without tables.
 - **REPORT.md**: the full write-up.

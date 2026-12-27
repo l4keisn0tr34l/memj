@@ -1,10 +1,10 @@
-# Overnight Status — 27 Dec 2026 06:21 IST
+# Overnight Status — 27 Dec 2026 09:44 IST
 
-- **Supervisor state:** `STARTING` (current/last step: `step1_seed0_queue`)
+- **Supervisor state:** `RUNNING` (current/last step: `step1_E_done`)
 - **Failure / halt reason:** `None`
 - **Guardrails:** `logs/PAUSE_GRID`=present, `logs/ALLOW_MM_SEEDS_1_2`=absent (seeds 1-2 gated)
-- **Hardware:** GPU `61%` util, `5264/8192 MiB`, `68.0 °C` | Disk free: repo `821.0 GB`, C: `35.0 GB`
-- **Currently training:** `runs_mm/mm_E_s0` at step `18800` (loss `0.00398578867316246`, stalled `0s`)
+- **Hardware:** GPU `0%` util, `776/8192 MiB`, `48.2 °C` | Disk free: repo `821.0 GB`, C: `34.2 GB`
+- **Currently training:** `runs_mm/mm_C_s0` at step `None` (loss `None`, stalled `0s`)
 
 ## Completed Milestones (IST)
 
@@ -15,7 +15,7 @@
 | mm_D_s0 (λ=0) | DONE | 26 Dec 2026 13:30 IST |
 | mm_Bc_s0 (λ=0) | DONE | 26 Dec 2026 19:07 IST |
 | mm_Bh_s0 (λ=0) | DONE | 27 Dec 2026 04:32 IST |
-| mm_E_s0 (λ=0) | pending | — |
+| mm_E_s0 (λ=0) | DONE | 27 Dec 2026 09:44 IST |
 | mm_C_s0 (λ=0) | pending | — |
 | mm_G_s0 (λ=0) | pending | — |
 | mm_Geom_s0 (λ=0) | pending | — |
@@ -41,6 +41,7 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 | D oracle | 0 | 89.1 | 88.1 | 87.8 | 87.7 | 87.9 | 88.3 | 91.6 | 89.0 | 0.0053 | 0.577 |
 | B without pose | 0 | 86.7 | 81.1 | 79.1 | 78.5 | 79.9 | 79.6 | 85.7 | 77.8 | 0.0172 | 0.349 |
 | Bh soft-to-hard | 0 | 87.7 | 83.2 | 80.4 | 78.5 | 80.6 | 79.8 | 86.0 | 80.9 | 0.0144 | 0.392 |
+| E random | 0 | 86.0 | 80.2 | 78.6 | 78.0 | 79.3 | 79.1 | 85.1 | 80.0 | 0.0165 | 0.342 |
 | *baseline: always free* | — | — | — | — | — | 72.8 | 76.2 | 85.5 | — | — | — |
 | *baseline: static tile prior* | — | — | — | — | — | 83.2 | 83.4 | 87.7 | — | — | — |
 
@@ -51,6 +52,7 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 | D oracle | 84.9 | 78.2 | 91.6 | 77.9 | 89.1 | 84.6 | 83.8 | 81.0 |
 | B without pose | 74.2 | 61.7 | 86.7 | 62.5 | 86.2 | 73.7 | 71.1 | 67.0 |
 | Bh soft-to-hard | 75.7 | 65.0 | 86.4 | 64.5 | 87.3 | 75.4 | 72.5 | 69.0 |
+| E random | 73.2 | 59.7 | 86.6 | 61.0 | 85.6 | 72.6 | 70.1 | 65.8 |
 
 ## Free-run retrieval diagnostics, h 1-100 (%)
 
@@ -59,6 +61,7 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 | D oracle | 100.0 | 99.8 | 100.0 | 100.0 | 100.0 |
 | B without pose | 99.3 | 56.5 | 62.1 | 61.8 | 82.0 |
 | Bh soft-to-hard | 76.2 | 57.9 | 62.9 | 54.8 | 86.5 |
+| E random | 95.2 | 36.7 | 67.9 | 66.3 | 66.7 |
 
 ## Free-run h 1-100 by layout group (seen-layout 299 episodes, unseen-layout 701)
 
@@ -69,6 +72,7 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 | D oracle | 87.9 | 88.1 | 87.9 | 0.577 | 0.575 | 0.578 |
 | B without pose | 79.9 | 80.3 | 79.7 | 0.349 | 0.352 | 0.347 |
 | Bh soft-to-hard | 80.6 | 81.0 | 80.4 | 0.392 | 0.397 | 0.391 |
+| E random | 79.3 | 79.8 | 79.1 | 0.342 | 0.345 | 0.340 |
 
 ## One-step (frames 501-1000, teacher-forced): judge accuracy (%) by category, z-hat gap
 
@@ -79,6 +83,7 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 | D oracle | 90.1 | 90.9 | 81.5 | 86.2 | 87.4 | 2.7 | 0.682 | 81.8 | 81.3 |
 | B without pose | 89.9 | 90.8 | 80.0 | 89.8 | 87.3 | 2.5 | 0.679 | 80.4 | 79.9 |
 | Bh soft-to-hard | 90.0 | 90.9 | 80.6 | 89.4 | 87.2 | 2.9 | 0.688 | 80.9 | 80.4 |
+| E random | 89.7 | 90.7 | 79.5 | 89.0 | 87.4 | 2.3 | 0.675 | 80.1 | 79.2 |
 
 ## Memory restricted to real items before t0 (evaluation only): free-run h 1-100
 
@@ -86,6 +91,23 @@ Judge: runs_mm/judge_plateau/judge.pt (47000 steps). Wall/free accuracy on visib
 |---|---|---|---|---|---|---|---|
 | B without pose | 79.9 | 79.9 | 79.6 | 85.6 | 0.349 | 80.3 | 79.7 |
 | Bh soft-to-hard | 80.6 | 80.8 | 80.2 | 86.0 | 0.400 | 81.2 | 80.7 |
+| E random | 79.3 | 79.3 | 79.1 | 85.0 | 0.342 | 79.8 | 79.1 |
+
+## Seed-0 learned pickers vs. E-real (normal & real-only, free-run h 1-100)
+
+| variant (seed 0) | normal (%) | Δ vs E-real (pp) | real-only (%) | Δ real-only vs E-real (pp) | beats E-real by > 1 pp? |
+|---|---:|---:|---:|---:|---|
+| E random | 79.27 | -0.01 | 79.28 | +0.00 | baseline |
+| B learned (pose) | 80.66 | +1.38 | — | — | yes |
+| B without pose | 79.87 | +0.58 | 79.87 | +0.58 | no |
+| Bh soft-to-hard | 80.60 | +1.32 | 80.85 | +1.56 | yes |
+
+**Seed-0 plain verdict — any learned picker beats E-real (79.28%) by > 1.0 pp:** YES (B (+1.38 pp), Bh (+1.56 pp)).
+
+Success bar for the variants without pose (Bc, Bh): beat E-real on free-run accuracy (1-100) in every seed by more than the seed spread (std of the per-seed paired differences X - E-real).
+
+- B without pose - E-real per seed (0): +0.6 pp; spread nan pp; meets the bar: not yet (needs 3 seeds)
+- Bh soft-to-hard - E-real per seed (0): +1.3 pp; spread nan pp; meets the bar: not yet (needs 3 seeds)
 
 ## Picker rank diagnostic (Seed 0, 102 test rollouts): tie-aware max-coverage & single d_best vs. random chance / E
 
