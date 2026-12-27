@@ -1,0 +1,890 @@
+{
+  "captured_utc": "2026-12-27T23:12:08.095162+00:00",
+  "captured_ist": "2026-12-28 04:42:08 IST",
+  "repo_free_gib": 820.51,
+  "c_drive_free_gib": 30.86,
+  "processes": {
+    "167404": {
+      "alive": true,
+      "status": {
+        "Name": "bash",
+        "State": "S (sleeping)",
+        "PPid": "1215",
+        "Uid": "1000\t1000\t1000\t1000",
+        "Gid": "1000\t1000\t1000\t1000"
+      },
+      "cwd": "/home/aarnav/attjep",
+      "cmdline": [
+        "bash",
+        "scripts/mm_stop_after_seed0.sh",
+        "--run-seed0-post"
+      ],
+      "environ": {
+        "ANTIGRAVITY_AGENT": "1",
+        "ANTIGRAVITY_AGENTAPI_EXE": "/home/aarnav/.local/bin/agy",
+        "ANTIGRAVITY_APP_DATA_DIR": "/home/aarnav/.gemini/antigravity-cli",
+        "ANTIGRAVITY_CONVERSATION_ID": "13ccb251-cee2-43c7-8a51-cbdd3965aada",
+        "ANTIGRAVITY_CSRF_TOKEN": "<REDACTED>",
+        "ANTIGRAVITY_LS_ADDRESS": "localhost:45993",
+        "ANTIGRAVITY_LS_VERSION": "cli-1.6.4",
+        "ANTIGRAVITY_PROJECT_ID": "default-cli-project",
+        "ANTIGRAVITY_ROOT_CONVERSATION_ID": "13ccb251-cee2-43c7-8a51-cbdd3965aada",
+        "ANTIGRAVITY_SOURCE_METADATA": "{\"tool\":{\"conversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"stepIndex\":914, \"toolCall\":{\"id\":\"call_3831389607509341687\", \"name\":\"run_command\", \"argumentsJson\":\"{\\\"BypassSandbox\\\":true,\\\"CommandLine\\\":\\\"kill -TERM 98666 2\\\\u003e/dev/null || true; rm -f logs/mm_overnight_daemon.pid logs/OVERNIGHT_HALT logs/ALLOW_MM_E_BH_SEEDS_1_2; touch logs/PAUSE_GRID; kill -TERM 97393 2\\\\u003e/dev/null || true; sleep 2; setsid nohup bash scripts/mm_stop_after_seed0.sh --run-seed0-post \\\\u003e\\\\u003e logs/mm_stop_after_seed0.log 2\\\\u003e\\\\u00261 \\\\u003c /dev/null \\\\u0026 sleep 2; .venv/bin/python scripts/mm_overnight_status.py --state \\\\\\\"SUPERVISOR_STOPPED (watcher chain active)\\\\\\\" --step \\\\\\\"step1_mm_G_s0_training\\\\\\\" --failure \\\\\\\"\\\\\\\"; echo \\\\\\\"---PROCS---\\\\\\\"; ps -ef | grep -E \\\\\\\"mm_overnight_daemon|mm_seed0_queue_finish|mm_stop_after_seed0|pilot_mm|pilot\\\\\\\\.runqueue\\\\\\\" | grep -v grep; echo \\\\\\\"---FLAGS---\\\\\\\"; ls -la logs/PAUSE_GRID logs/OVERNIGHT_HALT logs/ALLOW_MM_SEEDS_1_2 logs/ALLOW_MM_E_BH_SEEDS_1_2 2\\\\u003e\\\\u00261 || true; echo \\\\\\\"---WATCHER_LOG---\\\\\\\"; tail -n 5 logs/mm_stop_after_seed0.log\\\",\\\"WaitMsBeforeAsync\\\":10000,\\\"toolSummary\\\":\\\"Stop supervisor, arm watcher chain, update status, and verify processes\\\"}\"}}, \"conversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"stepIndex\":914, \"rootConversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"contentKind\":\"CONTENT_KIND_CONVERSATION\"}",
+        "ANTIGRAVITY_TRAJECTORY_ID": "a1a0e778-1356-401b-91ad-0c76155866bb",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+        "DISPLAY": ":0",
+        "GIT_EDITOR": "false",
+        "GIT_PAGER": "cat",
+        "HOME": "/home/aarnav",
+        "HOSTTYPE": "x86_64",
+        "LANG": "C.UTF-8",
+        "LESSCLOSE": "/usr/bin/lesspipe %s %s",
+        "LESSOPEN": "| /usr/bin/lesspipe %s",
+        "LOGNAME": "aarnav",
+        "LS_COLORS": "rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arc=01;31:*.arj=01;31:*.taz=01;31:*.lha=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.tlz=01;31:*.txz=01;31:*.tzo=01;31:*.t7z=01;31:*.zip=01;31:*.z=01;31:*.dz=01;31:*.gz=01;31:*.lrz=01;31:*.lz=01;31:*.lzo=01;31:*.xz=01;31:*.zst=01;31:*.tzst=01;31:*.bz2=01;31:*.bz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tz=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.war=01;31:*.ear=01;31:*.sar=01;31:*.rar=01;31:*.alz=01;31:*.ace=01;31:*.zoo=01;31:*.cpio=01;31:*.7z=01;31:*.rz=01;31:*.cab=01;31:*.wim=01;31:*.swm=01;31:*.dwm=01;31:*.esd=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:",
+        "NAME": "shawty",
+        "OLDPWD": "/home/aarnav",
+        "PAGER": "cat",
+        "PATH": "/home/aarnav/.gemini/antigravity-cli/bin:/home/aarnav/.local/bin:/home/aarnav/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/usr/lib/wsl/lib:/mnt/c/Python314/Scripts/:/mnt/c/Python314/:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v11.8/bin:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v11.8/libnvvp:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.8/bin:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.8/libnvvp:/mnt/c/Python310/Scripts/:/mnt/c/Python310/:/mnt/c/Program Files (x86)/Common Files/Intel/Shared Libraries/redist/intel64/compiler:/mnt/c/Program Files/Common Files/Oracle/Java/javapath:/mnt/c/Program Files/Eclipse Adoptium/jre-17.0.11.9-hotspot/bin:/mnt/e/vmware/bin/:/mnt/c/ProgramData/Oracle/Java/javapath:/mnt/c/Program Files (x86)/Razer Chroma SDK/bin:/mnt/c/Program Files/Razer Chroma SDK/bin:/mnt/c/Program Files (x86)/Razer/ChromaBroadcast/bin:/mnt/c/Program Files/Razer/ChromaBroadcast/bin:/mnt/c/Windows/system32:/mnt/c/Windows:/mnt/c/Windows/System32/Wbem:/mnt/c/Windows/System32/WindowsPowerShell/v1.0/:/mnt/c/Windows/System32/OpenSSH/:/mnt/c/Program Files (x86)/NVIDIA Corporation/PhysX/Common:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/mnt/c/Windows/system32/config/systemprofile/AppData/Local/Microsoft/WindowsApps:/mnt/c/Program Files/dotnet/:/mnt/c/WINDOWS/system32:/mnt/c/WINDOWS:/mnt/c/WINDOWS/System32/Wbem:/mnt/c/WINDOWS/System32/WindowsPowerShell/v1.0/:/mnt/c/WINDOWS/System32/OpenSSH/:/mnt/c/ProgramData/chocolatey/bin:/mnt/c/Program Files/Git/cmd:/mnt/c/Program Files/NVIDIA Corporation/Nsight Compute 2022.3.0/:/mnt/c/Program Files/NVIDIA Corporation/NVIDIA App/NvDLISR:/mnt/c/Program Files/Calibre2/:/mnt/c/Program Files/CMake/bin:/mnt/c/Program Files/nodejs/:/mnt/c/Program Files/WSL/:/mnt/c/Users/AORUS/.cargo/bin:/mnt/c/Users/AORUS/AppData/Local/Programs/Python/Python311/Scripts/:/mnt/c/Users/AORUS/AppData/Local/Programs/Python/Python311/:/mnt/c/Ruby33-x64/bin:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/mnt/c/Users/AORUS/AppData/Local/Programs/Microsoft VS Code/bin:/mnt/c/Users/AORUS/.dotnet/tools:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WinGet/Packages/yt-dlp.yt-dlp_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/AORUS/AppData/Local/spicetify:/mnt/c/Users/AORUS/AppData/Roaming/Python/Python310/Scripts:/mnt/c/Users/AORUS/AppData/Roaming/npm:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WinGet/Packages/Fastfetch-cli.Fastfetch_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/AORUS/AppData/Local/Programs/Ollama:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/snap/bin",
+        "PULSE_SERVER": "unix:/mnt/wslg/PulseServer",
+        "PWD": "/home/aarnav/attjep",
+        "SHELL": "/bin/bash",
+        "SHLVL": "1",
+        "TERM": "dumb",
+        "USER": "aarnav",
+        "WAYLAND_DISPLAY": "wayland-0",
+        "WSL2_GUI_APPS_ENABLED": "1",
+        "WSLENV": "WT_SESSION:WT_PROFILE_ID:",
+        "WSL_DISTRO_NAME": "Ubuntu",
+        "WSL_INTEROP": "/run/WSL/1215_interop",
+        "WT_PROFILE_ID": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+        "WT_SESSION": "0e6074a5-4a8d-4541-b3a9-9291a31d8606",
+        "XDG_DATA_DIRS": "/usr/local/share:/usr/share:/var/lib/snapd/desktop",
+        "XDG_RUNTIME_DIR": "/run/user/1000",
+        "_": "/usr/bin/setsid"
+      }
+    },
+    "207497": {
+      "alive": true,
+      "status": {
+        "Name": "bash",
+        "State": "S (sleeping)",
+        "PPid": "167404",
+        "Uid": "1000\t1000\t1000\t1000",
+        "Gid": "1000\t1000\t1000\t1000"
+      },
+      "cwd": "/home/aarnav/attjep",
+      "cmdline": [
+        "bash",
+        "scripts/mm_seed0_post.sh"
+      ],
+      "environ": {
+        "ANTIGRAVITY_AGENT": "1",
+        "ANTIGRAVITY_AGENTAPI_EXE": "/home/aarnav/.local/bin/agy",
+        "ANTIGRAVITY_APP_DATA_DIR": "/home/aarnav/.gemini/antigravity-cli",
+        "ANTIGRAVITY_CONVERSATION_ID": "13ccb251-cee2-43c7-8a51-cbdd3965aada",
+        "ANTIGRAVITY_CSRF_TOKEN": "<REDACTED>",
+        "ANTIGRAVITY_LS_ADDRESS": "localhost:45993",
+        "ANTIGRAVITY_LS_VERSION": "cli-1.6.4",
+        "ANTIGRAVITY_PROJECT_ID": "default-cli-project",
+        "ANTIGRAVITY_ROOT_CONVERSATION_ID": "13ccb251-cee2-43c7-8a51-cbdd3965aada",
+        "ANTIGRAVITY_SOURCE_METADATA": "{\"tool\":{\"conversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"stepIndex\":914, \"toolCall\":{\"id\":\"call_3831389607509341687\", \"name\":\"run_command\", \"argumentsJson\":\"{\\\"BypassSandbox\\\":true,\\\"CommandLine\\\":\\\"kill -TERM 98666 2\\\\u003e/dev/null || true; rm -f logs/mm_overnight_daemon.pid logs/OVERNIGHT_HALT logs/ALLOW_MM_E_BH_SEEDS_1_2; touch logs/PAUSE_GRID; kill -TERM 97393 2\\\\u003e/dev/null || true; sleep 2; setsid nohup bash scripts/mm_stop_after_seed0.sh --run-seed0-post \\\\u003e\\\\u003e logs/mm_stop_after_seed0.log 2\\\\u003e\\\\u00261 \\\\u003c /dev/null \\\\u0026 sleep 2; .venv/bin/python scripts/mm_overnight_status.py --state \\\\\\\"SUPERVISOR_STOPPED (watcher chain active)\\\\\\\" --step \\\\\\\"step1_mm_G_s0_training\\\\\\\" --failure \\\\\\\"\\\\\\\"; echo \\\\\\\"---PROCS---\\\\\\\"; ps -ef | grep -E \\\\\\\"mm_overnight_daemon|mm_seed0_queue_finish|mm_stop_after_seed0|pilot_mm|pilot\\\\\\\\.runqueue\\\\\\\" | grep -v grep; echo \\\\\\\"---FLAGS---\\\\\\\"; ls -la logs/PAUSE_GRID logs/OVERNIGHT_HALT logs/ALLOW_MM_SEEDS_1_2 logs/ALLOW_MM_E_BH_SEEDS_1_2 2\\\\u003e\\\\u00261 || true; echo \\\\\\\"---WATCHER_LOG---\\\\\\\"; tail -n 5 logs/mm_stop_after_seed0.log\\\",\\\"WaitMsBeforeAsync\\\":10000,\\\"toolSummary\\\":\\\"Stop supervisor, arm watcher chain, update status, and verify processes\\\"}\"}}, \"conversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"stepIndex\":914, \"rootConversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"contentKind\":\"CONTENT_KIND_CONVERSATION\"}",
+        "ANTIGRAVITY_TRAJECTORY_ID": "a1a0e778-1356-401b-91ad-0c76155866bb",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+        "DISPLAY": ":0",
+        "GIT_EDITOR": "false",
+        "GIT_PAGER": "cat",
+        "HOME": "/home/aarnav",
+        "HOSTTYPE": "x86_64",
+        "LANG": "C.UTF-8",
+        "LESSCLOSE": "/usr/bin/lesspipe %s %s",
+        "LESSOPEN": "| /usr/bin/lesspipe %s",
+        "LOGNAME": "aarnav",
+        "LS_COLORS": "rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arc=01;31:*.arj=01;31:*.taz=01;31:*.lha=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.tlz=01;31:*.txz=01;31:*.tzo=01;31:*.t7z=01;31:*.zip=01;31:*.z=01;31:*.dz=01;31:*.gz=01;31:*.lrz=01;31:*.lz=01;31:*.lzo=01;31:*.xz=01;31:*.zst=01;31:*.tzst=01;31:*.bz2=01;31:*.bz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tz=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.war=01;31:*.ear=01;31:*.sar=01;31:*.rar=01;31:*.alz=01;31:*.ace=01;31:*.zoo=01;31:*.cpio=01;31:*.7z=01;31:*.rz=01;31:*.cab=01;31:*.wim=01;31:*.swm=01;31:*.dwm=01;31:*.esd=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:",
+        "NAME": "shawty",
+        "OLDPWD": "/home/aarnav/attjep",
+        "PAGER": "cat",
+        "PATH": "/home/aarnav/.gemini/antigravity-cli/bin:/home/aarnav/.local/bin:/home/aarnav/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/usr/lib/wsl/lib:/mnt/c/Python314/Scripts/:/mnt/c/Python314/:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v11.8/bin:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v11.8/libnvvp:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.8/bin:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.8/libnvvp:/mnt/c/Python310/Scripts/:/mnt/c/Python310/:/mnt/c/Program Files (x86)/Common Files/Intel/Shared Libraries/redist/intel64/compiler:/mnt/c/Program Files/Common Files/Oracle/Java/javapath:/mnt/c/Program Files/Eclipse Adoptium/jre-17.0.11.9-hotspot/bin:/mnt/e/vmware/bin/:/mnt/c/ProgramData/Oracle/Java/javapath:/mnt/c/Program Files (x86)/Razer Chroma SDK/bin:/mnt/c/Program Files/Razer Chroma SDK/bin:/mnt/c/Program Files (x86)/Razer/ChromaBroadcast/bin:/mnt/c/Program Files/Razer/ChromaBroadcast/bin:/mnt/c/Windows/system32:/mnt/c/Windows:/mnt/c/Windows/System32/Wbem:/mnt/c/Windows/System32/WindowsPowerShell/v1.0/:/mnt/c/Windows/System32/OpenSSH/:/mnt/c/Program Files (x86)/NVIDIA Corporation/PhysX/Common:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/mnt/c/Windows/system32/config/systemprofile/AppData/Local/Microsoft/WindowsApps:/mnt/c/Program Files/dotnet/:/mnt/c/WINDOWS/system32:/mnt/c/WINDOWS:/mnt/c/WINDOWS/System32/Wbem:/mnt/c/WINDOWS/System32/WindowsPowerShell/v1.0/:/mnt/c/WINDOWS/System32/OpenSSH/:/mnt/c/ProgramData/chocolatey/bin:/mnt/c/Program Files/Git/cmd:/mnt/c/Program Files/NVIDIA Corporation/Nsight Compute 2022.3.0/:/mnt/c/Program Files/NVIDIA Corporation/NVIDIA App/NvDLISR:/mnt/c/Program Files/Calibre2/:/mnt/c/Program Files/CMake/bin:/mnt/c/Program Files/nodejs/:/mnt/c/Program Files/WSL/:/mnt/c/Users/AORUS/.cargo/bin:/mnt/c/Users/AORUS/AppData/Local/Programs/Python/Python311/Scripts/:/mnt/c/Users/AORUS/AppData/Local/Programs/Python/Python311/:/mnt/c/Ruby33-x64/bin:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/mnt/c/Users/AORUS/AppData/Local/Programs/Microsoft VS Code/bin:/mnt/c/Users/AORUS/.dotnet/tools:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WinGet/Packages/yt-dlp.yt-dlp_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/AORUS/AppData/Local/spicetify:/mnt/c/Users/AORUS/AppData/Roaming/Python/Python310/Scripts:/mnt/c/Users/AORUS/AppData/Roaming/npm:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WinGet/Packages/Fastfetch-cli.Fastfetch_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/AORUS/AppData/Local/Programs/Ollama:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/snap/bin",
+        "PULSE_SERVER": "unix:/mnt/wslg/PulseServer",
+        "PWD": "/home/aarnav/attjep",
+        "SHELL": "/bin/bash",
+        "SHLVL": "2",
+        "TERM": "dumb",
+        "USER": "aarnav",
+        "WAYLAND_DISPLAY": "wayland-0",
+        "WSL2_GUI_APPS_ENABLED": "1",
+        "WSLENV": "WT_SESSION:WT_PROFILE_ID:",
+        "WSL_DISTRO_NAME": "Ubuntu",
+        "WSL_INTEROP": "/run/WSL/1215_interop",
+        "WT_PROFILE_ID": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+        "WT_SESSION": "0e6074a5-4a8d-4541-b3a9-9291a31d8606",
+        "XDG_DATA_DIRS": "/usr/local/share:/usr/share:/var/lib/snapd/desktop",
+        "XDG_RUNTIME_DIR": "/run/user/1000",
+        "_": "/usr/bin/bash"
+      }
+    },
+    "214868": {
+      "alive": true,
+      "status": {
+        "Name": "python",
+        "State": "S (sleeping)",
+        "PPid": "207497",
+        "Uid": "1000\t1000\t1000\t1000",
+        "Gid": "1000\t1000\t1000\t1000"
+      },
+      "cwd": "/home/aarnav/attjep",
+      "cmdline": [
+        ".venv/bin/python",
+        "-m",
+        "pilot_mm.queue",
+        "--jobs",
+        "E:1,Bh:1,E:2,Bh:2",
+        "--max_seed",
+        "0",
+        "--allow_e_bh_seeds_1_2",
+        "--lm",
+        "0",
+        "--steps",
+        "50000",
+        "--parallel",
+        "1",
+        "--out",
+        "runs_mm",
+        "--logs",
+        "logs/runs_mm",
+        "--post",
+        ".venv/bin/python -m pilot_mm.test_eval {run} --judge runs_mm/judge_plateau/judge.pt --out results/mm_test"
+      ],
+      "environ": {
+        "ANTIGRAVITY_AGENT": "1",
+        "ANTIGRAVITY_AGENTAPI_EXE": "/home/aarnav/.local/bin/agy",
+        "ANTIGRAVITY_APP_DATA_DIR": "/home/aarnav/.gemini/antigravity-cli",
+        "ANTIGRAVITY_CONVERSATION_ID": "13ccb251-cee2-43c7-8a51-cbdd3965aada",
+        "ANTIGRAVITY_CSRF_TOKEN": "<REDACTED>",
+        "ANTIGRAVITY_LS_ADDRESS": "localhost:45993",
+        "ANTIGRAVITY_LS_VERSION": "cli-1.6.4",
+        "ANTIGRAVITY_PROJECT_ID": "default-cli-project",
+        "ANTIGRAVITY_ROOT_CONVERSATION_ID": "13ccb251-cee2-43c7-8a51-cbdd3965aada",
+        "ANTIGRAVITY_SOURCE_METADATA": "{\"tool\":{\"conversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"stepIndex\":914, \"toolCall\":{\"id\":\"call_3831389607509341687\", \"name\":\"run_command\", \"argumentsJson\":\"{\\\"BypassSandbox\\\":true,\\\"CommandLine\\\":\\\"kill -TERM 98666 2\\\\u003e/dev/null || true; rm -f logs/mm_overnight_daemon.pid logs/OVERNIGHT_HALT logs/ALLOW_MM_E_BH_SEEDS_1_2; touch logs/PAUSE_GRID; kill -TERM 97393 2\\\\u003e/dev/null || true; sleep 2; setsid nohup bash scripts/mm_stop_after_seed0.sh --run-seed0-post \\\\u003e\\\\u003e logs/mm_stop_after_seed0.log 2\\\\u003e\\\\u00261 \\\\u003c /dev/null \\\\u0026 sleep 2; .venv/bin/python scripts/mm_overnight_status.py --state \\\\\\\"SUPERVISOR_STOPPED (watcher chain active)\\\\\\\" --step \\\\\\\"step1_mm_G_s0_training\\\\\\\" --failure \\\\\\\"\\\\\\\"; echo \\\\\\\"---PROCS---\\\\\\\"; ps -ef | grep -E \\\\\\\"mm_overnight_daemon|mm_seed0_queue_finish|mm_stop_after_seed0|pilot_mm|pilot\\\\\\\\.runqueue\\\\\\\" | grep -v grep; echo \\\\\\\"---FLAGS---\\\\\\\"; ls -la logs/PAUSE_GRID logs/OVERNIGHT_HALT logs/ALLOW_MM_SEEDS_1_2 logs/ALLOW_MM_E_BH_SEEDS_1_2 2\\\\u003e\\\\u00261 || true; echo \\\\\\\"---WATCHER_LOG---\\\\\\\"; tail -n 5 logs/mm_stop_after_seed0.log\\\",\\\"WaitMsBeforeAsync\\\":10000,\\\"toolSummary\\\":\\\"Stop supervisor, arm watcher chain, update status, and verify processes\\\"}\"}}, \"conversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"stepIndex\":914, \"rootConversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"contentKind\":\"CONTENT_KIND_CONVERSATION\"}",
+        "ANTIGRAVITY_TRAJECTORY_ID": "a1a0e778-1356-401b-91ad-0c76155866bb",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+        "DISPLAY": ":0",
+        "GIT_EDITOR": "false",
+        "GIT_PAGER": "cat",
+        "HOME": "/home/aarnav",
+        "HOSTTYPE": "x86_64",
+        "LANG": "C.UTF-8",
+        "LESSCLOSE": "/usr/bin/lesspipe %s %s",
+        "LESSOPEN": "| /usr/bin/lesspipe %s",
+        "LOGNAME": "aarnav",
+        "LS_COLORS": "rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arc=01;31:*.arj=01;31:*.taz=01;31:*.lha=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.tlz=01;31:*.txz=01;31:*.tzo=01;31:*.t7z=01;31:*.zip=01;31:*.z=01;31:*.dz=01;31:*.gz=01;31:*.lrz=01;31:*.lz=01;31:*.lzo=01;31:*.xz=01;31:*.zst=01;31:*.tzst=01;31:*.bz2=01;31:*.bz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tz=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.war=01;31:*.ear=01;31:*.sar=01;31:*.rar=01;31:*.alz=01;31:*.ace=01;31:*.zoo=01;31:*.cpio=01;31:*.7z=01;31:*.rz=01;31:*.cab=01;31:*.wim=01;31:*.swm=01;31:*.dwm=01;31:*.esd=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:",
+        "NAME": "shawty",
+        "OLDPWD": "/home/aarnav/attjep",
+        "PAGER": "cat",
+        "PATH": "/home/aarnav/.gemini/antigravity-cli/bin:/home/aarnav/.local/bin:/home/aarnav/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/usr/lib/wsl/lib:/mnt/c/Python314/Scripts/:/mnt/c/Python314/:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v11.8/bin:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v11.8/libnvvp:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.8/bin:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.8/libnvvp:/mnt/c/Python310/Scripts/:/mnt/c/Python310/:/mnt/c/Program Files (x86)/Common Files/Intel/Shared Libraries/redist/intel64/compiler:/mnt/c/Program Files/Common Files/Oracle/Java/javapath:/mnt/c/Program Files/Eclipse Adoptium/jre-17.0.11.9-hotspot/bin:/mnt/e/vmware/bin/:/mnt/c/ProgramData/Oracle/Java/javapath:/mnt/c/Program Files (x86)/Razer Chroma SDK/bin:/mnt/c/Program Files/Razer Chroma SDK/bin:/mnt/c/Program Files (x86)/Razer/ChromaBroadcast/bin:/mnt/c/Program Files/Razer/ChromaBroadcast/bin:/mnt/c/Windows/system32:/mnt/c/Windows:/mnt/c/Windows/System32/Wbem:/mnt/c/Windows/System32/WindowsPowerShell/v1.0/:/mnt/c/Windows/System32/OpenSSH/:/mnt/c/Program Files (x86)/NVIDIA Corporation/PhysX/Common:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/mnt/c/Windows/system32/config/systemprofile/AppData/Local/Microsoft/WindowsApps:/mnt/c/Program Files/dotnet/:/mnt/c/WINDOWS/system32:/mnt/c/WINDOWS:/mnt/c/WINDOWS/System32/Wbem:/mnt/c/WINDOWS/System32/WindowsPowerShell/v1.0/:/mnt/c/WINDOWS/System32/OpenSSH/:/mnt/c/ProgramData/chocolatey/bin:/mnt/c/Program Files/Git/cmd:/mnt/c/Program Files/NVIDIA Corporation/Nsight Compute 2022.3.0/:/mnt/c/Program Files/NVIDIA Corporation/NVIDIA App/NvDLISR:/mnt/c/Program Files/Calibre2/:/mnt/c/Program Files/CMake/bin:/mnt/c/Program Files/nodejs/:/mnt/c/Program Files/WSL/:/mnt/c/Users/AORUS/.cargo/bin:/mnt/c/Users/AORUS/AppData/Local/Programs/Python/Python311/Scripts/:/mnt/c/Users/AORUS/AppData/Local/Programs/Python/Python311/:/mnt/c/Ruby33-x64/bin:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/mnt/c/Users/AORUS/AppData/Local/Programs/Microsoft VS Code/bin:/mnt/c/Users/AORUS/.dotnet/tools:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WinGet/Packages/yt-dlp.yt-dlp_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/AORUS/AppData/Local/spicetify:/mnt/c/Users/AORUS/AppData/Roaming/Python/Python310/Scripts:/mnt/c/Users/AORUS/AppData/Roaming/npm:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WinGet/Packages/Fastfetch-cli.Fastfetch_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/AORUS/AppData/Local/Programs/Ollama:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/snap/bin",
+        "PULSE_SERVER": "unix:/mnt/wslg/PulseServer",
+        "PWD": "/home/aarnav/attjep",
+        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+        "SHELL": "/bin/bash",
+        "SHLVL": "3",
+        "TERM": "dumb",
+        "USER": "aarnav",
+        "WAYLAND_DISPLAY": "wayland-0",
+        "WSL2_GUI_APPS_ENABLED": "1",
+        "WSLENV": "WT_SESSION:WT_PROFILE_ID:",
+        "WSL_DISTRO_NAME": "Ubuntu",
+        "WSL_INTEROP": "/run/WSL/1215_interop",
+        "WT_PROFILE_ID": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+        "WT_SESSION": "0e6074a5-4a8d-4541-b3a9-9291a31d8606",
+        "XDG_DATA_DIRS": "/usr/local/share:/usr/share:/var/lib/snapd/desktop",
+        "XDG_RUNTIME_DIR": "/run/user/1000",
+        "_": ".venv/bin/python"
+      }
+    },
+    "214869": {
+      "alive": true,
+      "status": {
+        "Name": "python",
+        "State": "S (sleeping)",
+        "PPid": "214868",
+        "Uid": "1000\t1000\t1000\t1000",
+        "Gid": "1000\t1000\t1000\t1000"
+      },
+      "cwd": "/home/aarnav/attjep",
+      "cmdline": [
+        "/home/aarnav/attjep/.venv/bin/python",
+        "-m",
+        "pilot_mm.train",
+        "--variant",
+        "E",
+        "--seed",
+        "1",
+        "--steps",
+        "50000",
+        "--lm",
+        "0",
+        "--out",
+        "runs_mm"
+      ],
+      "environ": {
+        "ANTIGRAVITY_AGENT": "1",
+        "ANTIGRAVITY_AGENTAPI_EXE": "/home/aarnav/.local/bin/agy",
+        "ANTIGRAVITY_APP_DATA_DIR": "/home/aarnav/.gemini/antigravity-cli",
+        "ANTIGRAVITY_CONVERSATION_ID": "13ccb251-cee2-43c7-8a51-cbdd3965aada",
+        "ANTIGRAVITY_CSRF_TOKEN": "<REDACTED>",
+        "ANTIGRAVITY_LS_ADDRESS": "localhost:45993",
+        "ANTIGRAVITY_LS_VERSION": "cli-1.6.4",
+        "ANTIGRAVITY_PROJECT_ID": "default-cli-project",
+        "ANTIGRAVITY_ROOT_CONVERSATION_ID": "13ccb251-cee2-43c7-8a51-cbdd3965aada",
+        "ANTIGRAVITY_SOURCE_METADATA": "{\"tool\":{\"conversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"stepIndex\":914, \"toolCall\":{\"id\":\"call_3831389607509341687\", \"name\":\"run_command\", \"argumentsJson\":\"{\\\"BypassSandbox\\\":true,\\\"CommandLine\\\":\\\"kill -TERM 98666 2\\\\u003e/dev/null || true; rm -f logs/mm_overnight_daemon.pid logs/OVERNIGHT_HALT logs/ALLOW_MM_E_BH_SEEDS_1_2; touch logs/PAUSE_GRID; kill -TERM 97393 2\\\\u003e/dev/null || true; sleep 2; setsid nohup bash scripts/mm_stop_after_seed0.sh --run-seed0-post \\\\u003e\\\\u003e logs/mm_stop_after_seed0.log 2\\\\u003e\\\\u00261 \\\\u003c /dev/null \\\\u0026 sleep 2; .venv/bin/python scripts/mm_overnight_status.py --state \\\\\\\"SUPERVISOR_STOPPED (watcher chain active)\\\\\\\" --step \\\\\\\"step1_mm_G_s0_training\\\\\\\" --failure \\\\\\\"\\\\\\\"; echo \\\\\\\"---PROCS---\\\\\\\"; ps -ef | grep -E \\\\\\\"mm_overnight_daemon|mm_seed0_queue_finish|mm_stop_after_seed0|pilot_mm|pilot\\\\\\\\.runqueue\\\\\\\" | grep -v grep; echo \\\\\\\"---FLAGS---\\\\\\\"; ls -la logs/PAUSE_GRID logs/OVERNIGHT_HALT logs/ALLOW_MM_SEEDS_1_2 logs/ALLOW_MM_E_BH_SEEDS_1_2 2\\\\u003e\\\\u00261 || true; echo \\\\\\\"---WATCHER_LOG---\\\\\\\"; tail -n 5 logs/mm_stop_after_seed0.log\\\",\\\"WaitMsBeforeAsync\\\":10000,\\\"toolSummary\\\":\\\"Stop supervisor, arm watcher chain, update status, and verify processes\\\"}\"}}, \"conversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"stepIndex\":914, \"rootConversationId\":\"13ccb251-cee2-43c7-8a51-cbdd3965aada\", \"contentKind\":\"CONTENT_KIND_CONVERSATION\"}",
+        "ANTIGRAVITY_TRAJECTORY_ID": "a1a0e778-1356-401b-91ad-0c76155866bb",
+        "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
+        "DISPLAY": ":0",
+        "GIT_EDITOR": "false",
+        "GIT_PAGER": "cat",
+        "HOME": "/home/aarnav",
+        "HOSTTYPE": "x86_64",
+        "LANG": "C.UTF-8",
+        "LESSCLOSE": "/usr/bin/lesspipe %s %s",
+        "LESSOPEN": "| /usr/bin/lesspipe %s",
+        "LOGNAME": "aarnav",
+        "LS_COLORS": "rs=0:di=01;34:ln=01;36:mh=00:pi=40;33:so=01;35:do=01;35:bd=40;33;01:cd=40;33;01:or=40;31;01:mi=00:su=37;41:sg=30;43:ca=00:tw=30;42:ow=34;42:st=37;44:ex=01;32:*.tar=01;31:*.tgz=01;31:*.arc=01;31:*.arj=01;31:*.taz=01;31:*.lha=01;31:*.lz4=01;31:*.lzh=01;31:*.lzma=01;31:*.tlz=01;31:*.txz=01;31:*.tzo=01;31:*.t7z=01;31:*.zip=01;31:*.z=01;31:*.dz=01;31:*.gz=01;31:*.lrz=01;31:*.lz=01;31:*.lzo=01;31:*.xz=01;31:*.zst=01;31:*.tzst=01;31:*.bz2=01;31:*.bz=01;31:*.tbz=01;31:*.tbz2=01;31:*.tz=01;31:*.deb=01;31:*.rpm=01;31:*.jar=01;31:*.war=01;31:*.ear=01;31:*.sar=01;31:*.rar=01;31:*.alz=01;31:*.ace=01;31:*.zoo=01;31:*.cpio=01;31:*.7z=01;31:*.rz=01;31:*.cab=01;31:*.wim=01;31:*.swm=01;31:*.dwm=01;31:*.esd=01;31:*.avif=01;35:*.jpg=01;35:*.jpeg=01;35:*.mjpg=01;35:*.mjpeg=01;35:*.gif=01;35:*.bmp=01;35:*.pbm=01;35:*.pgm=01;35:*.ppm=01;35:*.tga=01;35:*.xbm=01;35:*.xpm=01;35:*.tif=01;35:*.tiff=01;35:*.png=01;35:*.svg=01;35:*.svgz=01;35:*.mng=01;35:*.pcx=01;35:*.mov=01;35:*.mpg=01;35:*.mpeg=01;35:*.m2v=01;35:*.mkv=01;35:*.webm=01;35:*.webp=01;35:*.ogm=01;35:*.mp4=01;35:*.m4v=01;35:*.mp4v=01;35:*.vob=01;35:*.qt=01;35:*.nuv=01;35:*.wmv=01;35:*.asf=01;35:*.rm=01;35:*.rmvb=01;35:*.flc=01;35:*.avi=01;35:*.fli=01;35:*.flv=01;35:*.gl=01;35:*.dl=01;35:*.xcf=01;35:*.xwd=01;35:*.yuv=01;35:*.cgm=01;35:*.emf=01;35:*.ogv=01;35:*.ogx=01;35:*.aac=00;36:*.au=00;36:*.flac=00;36:*.m4a=00;36:*.mid=00;36:*.midi=00;36:*.mka=00;36:*.mp3=00;36:*.mpc=00;36:*.ogg=00;36:*.ra=00;36:*.wav=00;36:*.oga=00;36:*.opus=00;36:*.spx=00;36:*.xspf=00;36:*~=00;90:*#=00;90:*.bak=00;90:*.crdownload=00;90:*.dpkg-dist=00;90:*.dpkg-new=00;90:*.dpkg-old=00;90:*.dpkg-tmp=00;90:*.old=00;90:*.orig=00;90:*.part=00;90:*.rej=00;90:*.rpmnew=00;90:*.rpmorig=00;90:*.rpmsave=00;90:*.swp=00;90:*.tmp=00;90:*.ucf-dist=00;90:*.ucf-new=00;90:*.ucf-old=00;90:",
+        "NAME": "shawty",
+        "OLDPWD": "/home/aarnav/attjep",
+        "PAGER": "cat",
+        "PATH": "/home/aarnav/.gemini/antigravity-cli/bin:/home/aarnav/.local/bin:/home/aarnav/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/usr/lib/wsl/lib:/mnt/c/Python314/Scripts/:/mnt/c/Python314/:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v11.8/bin:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v11.8/libnvvp:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.8/bin:/mnt/c/Program Files/NVIDIA GPU Computing Toolkit/CUDA/v12.8/libnvvp:/mnt/c/Python310/Scripts/:/mnt/c/Python310/:/mnt/c/Program Files (x86)/Common Files/Intel/Shared Libraries/redist/intel64/compiler:/mnt/c/Program Files/Common Files/Oracle/Java/javapath:/mnt/c/Program Files/Eclipse Adoptium/jre-17.0.11.9-hotspot/bin:/mnt/e/vmware/bin/:/mnt/c/ProgramData/Oracle/Java/javapath:/mnt/c/Program Files (x86)/Razer Chroma SDK/bin:/mnt/c/Program Files/Razer Chroma SDK/bin:/mnt/c/Program Files (x86)/Razer/ChromaBroadcast/bin:/mnt/c/Program Files/Razer/ChromaBroadcast/bin:/mnt/c/Windows/system32:/mnt/c/Windows:/mnt/c/Windows/System32/Wbem:/mnt/c/Windows/System32/WindowsPowerShell/v1.0/:/mnt/c/Windows/System32/OpenSSH/:/mnt/c/Program Files (x86)/NVIDIA Corporation/PhysX/Common:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/mnt/c/Windows/system32/config/systemprofile/AppData/Local/Microsoft/WindowsApps:/mnt/c/Program Files/dotnet/:/mnt/c/WINDOWS/system32:/mnt/c/WINDOWS:/mnt/c/WINDOWS/System32/Wbem:/mnt/c/WINDOWS/System32/WindowsPowerShell/v1.0/:/mnt/c/WINDOWS/System32/OpenSSH/:/mnt/c/ProgramData/chocolatey/bin:/mnt/c/Program Files/Git/cmd:/mnt/c/Program Files/NVIDIA Corporation/Nsight Compute 2022.3.0/:/mnt/c/Program Files/NVIDIA Corporation/NVIDIA App/NvDLISR:/mnt/c/Program Files/Calibre2/:/mnt/c/Program Files/CMake/bin:/mnt/c/Program Files/nodejs/:/mnt/c/Program Files/WSL/:/mnt/c/Users/AORUS/.cargo/bin:/mnt/c/Users/AORUS/AppData/Local/Programs/Python/Python311/Scripts/:/mnt/c/Users/AORUS/AppData/Local/Programs/Python/Python311/:/mnt/c/Ruby33-x64/bin:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/mnt/c/Users/AORUS/AppData/Local/Programs/Microsoft VS Code/bin:/mnt/c/Users/AORUS/.dotnet/tools:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WinGet/Packages/yt-dlp.yt-dlp_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/AORUS/AppData/Local/spicetify:/mnt/c/Users/AORUS/AppData/Roaming/Python/Python310/Scripts:/mnt/c/Users/AORUS/AppData/Roaming/npm:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WinGet/Packages/Fastfetch-cli.Fastfetch_Microsoft.Winget.Source_8wekyb3d8bbwe:/mnt/c/Users/AORUS/AppData/Local/Programs/Ollama:/mnt/c/Users/AORUS/AppData/Local/Microsoft/WindowsApps:/snap/bin",
+        "PULSE_SERVER": "unix:/mnt/wslg/PulseServer",
+        "PWD": "/home/aarnav/attjep",
+        "PYTORCH_CUDA_ALLOC_CONF": "expandable_segments:True",
+        "SHELL": "/bin/bash",
+        "SHLVL": "3",
+        "TERM": "dumb",
+        "USER": "aarnav",
+        "WAYLAND_DISPLAY": "wayland-0",
+        "WSL2_GUI_APPS_ENABLED": "1",
+        "WSLENV": "WT_SESSION:WT_PROFILE_ID:",
+        "WSL_DISTRO_NAME": "Ubuntu",
+        "WSL_INTEROP": "/run/WSL/1215_interop",
+        "WT_PROFILE_ID": "{61c54bbd-c2c6-5271-96e7-009a87ff44bf}",
+        "WT_SESSION": "0e6074a5-4a8d-4541-b3a9-9291a31d8606",
+        "XDG_DATA_DIRS": "/usr/local/share:/usr/share:/var/lib/snapd/desktop",
+        "XDG_RUNTIME_DIR": "/run/user/1000",
+        "_": ".venv/bin/python"
+      }
+    }
+  },
+  "marker_states": {
+    "PAUSE_GRID": true,
+    "ALLOW_MM_E_BH_SEEDS_1_2": true,
+    "ALLOW_MM_SEEDS_1_2": false,
+    "OVERNIGHT_HALT": false,
+    "mm_seed0_post.done": true,
+    "mm_e_bh_seeds12.done": false,
+    "mm_overnight.done": false
+  },
+  "logs_dir_entries": [
+    {
+      "name": ".ev_BCONTENT_FINAL",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-24T20:32:19.352822+00:00",
+      "content_preview": null
+    },
+    {
+      "name": ".ev_BH_DONE",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-25T02:46:04.571943+00:00",
+      "content_preview": null
+    },
+    {
+      "name": ".ev_BSUP_DONE",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-24T22:17:09.517131+00:00",
+      "content_preview": null
+    },
+    {
+      "name": ".fu_data",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-24T17:54:29.779214+00:00",
+      "content_preview": null
+    },
+    {
+      "name": ".fu_diag",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-24T17:18:32.373087+00:00",
+      "content_preview": null
+    },
+    {
+      "name": ".mm_log_lines",
+      "kind": "file",
+      "size_bytes": 4,
+      "mtime_utc": "2026-12-24T19:47:07.159112+00:00",
+      "content_preview": null
+    },
+    {
+      "name": ".orig_notified",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-24T01:30:04.689428+00:00",
+      "content_preview": null
+    },
+    {
+      "name": ".reeval_done",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-24T22:20:09.770469+00:00",
+      "content_preview": null
+    },
+    {
+      "name": ".sp0_done",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-24T19:10:26.469510+00:00",
+      "content_preview": null
+    },
+    {
+      "name": ".sp1_done",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-24T20:00:43.103552+00:00",
+      "content_preview": null
+    },
+    {
+      "name": ".sp2_done",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-24T20:48:03.643348+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "ALLOW_MM_E_BH_SEEDS_1_2",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-27T21:32:57.065782+00:00",
+      "content_preview": ""
+    },
+    {
+      "name": "PAUSE_GRID",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-27T13:42:54.911078+00:00",
+      "content_preview": ""
+    },
+    {
+      "name": "autopilot.log",
+      "kind": "file",
+      "size_bytes": 2126,
+      "mtime_utc": "2026-12-24T15:25:36.102554+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "bcontent_report.err",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-24T20:32:51.253862+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "bs_design.txt",
+      "kind": "file",
+      "size_bytes": 8,
+      "mtime_utc": "2026-12-24T19:11:16.951745+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "bu_approved.txt",
+      "kind": "file",
+      "size_bytes": 190,
+      "mtime_utc": "2026-12-24T20:47:17.755623+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "diag_target.log",
+      "kind": "file",
+      "size_bytes": 783,
+      "mtime_utc": "2026-12-24T17:17:59.410140+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "diag_zhat.log",
+      "kind": "file",
+      "size_bytes": 5286,
+      "mtime_utc": "2026-12-24T17:50:37.584177+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "ereal.log",
+      "kind": "file",
+      "size_bytes": 252,
+      "mtime_utc": "2026-12-24T18:31:34.836303+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "followup_bcontent.log",
+      "kind": "file",
+      "size_bytes": 560,
+      "mtime_utc": "2026-12-24T20:31:26.209116+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "followup_bsup.log",
+      "kind": "file",
+      "size_bytes": 323,
+      "mtime_utc": "2026-12-24T22:15:49.151979+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "followup_chain.log",
+      "kind": "file",
+      "size_bytes": 152,
+      "mtime_utc": "2026-12-24T19:08:18.924005+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "followup_chain2.log",
+      "kind": "file",
+      "size_bytes": 182,
+      "mtime_utc": "2026-12-24T19:30:30.394496+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "followup_chain3.log",
+      "kind": "file",
+      "size_bytes": 147,
+      "mtime_utc": "2026-12-24T19:42:17.620381+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "followup_chain4.log",
+      "kind": "file",
+      "size_bytes": 445,
+      "mtime_utc": "2026-12-25T02:52:47.053456+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "followup_fixes_bh.log",
+      "kind": "file",
+      "size_bytes": 320,
+      "mtime_utc": "2026-12-25T02:45:29.883167+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "followup_fixes_bu.log",
+      "kind": "file",
+      "size_bytes": 320,
+      "mtime_utc": "2026-12-25T02:52:47.045587+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "followup_long_data.log",
+      "kind": "file",
+      "size_bytes": 2408,
+      "mtime_utc": "2026-12-24T17:46:03.521570+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "lm_main.log",
+      "kind": "file",
+      "size_bytes": 362,
+      "mtime_utc": "2026-12-25T11:47:50.490784+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "lm_main_queue.log",
+      "kind": "file",
+      "size_bytes": 487,
+      "mtime_utc": "2026-12-25T13:36:12.898266+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "lm_sweep_chain.log",
+      "kind": "file",
+      "size_bytes": 237,
+      "mtime_utc": "2026-12-25T10:37:46.802654+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "lm_sweep_eval.log",
+      "kind": "file",
+      "size_bytes": 5216,
+      "mtime_utc": "2026-12-25T10:37:46.316844+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_bh_chunks.log",
+      "kind": "file",
+      "size_bytes": 782,
+      "mtime_utc": "2026-12-25T17:54:49.603257+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_bh_smoke.log",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-25T17:54:50.007267+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_chain.log",
+      "kind": "file",
+      "size_bytes": 760,
+      "mtime_utc": "2026-12-25T17:55:08.121722+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_chain2.out",
+      "kind": "file",
+      "size_bytes": 59,
+      "mtime_utc": "2026-12-25T17:55:07.955686+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_download.log",
+      "kind": "file",
+      "size_bytes": 915,
+      "mtime_utc": "2026-12-24T17:34:51.836824+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_e_bh_seeds12_queue.log",
+      "kind": "file",
+      "size_bytes": 129,
+      "mtime_utc": "2026-12-27T21:32:57.093782+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_full_data.log",
+      "kind": "file",
+      "size_bytes": 60083,
+      "mtime_utc": "2026-12-25T18:31:30.546345+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_judge.log",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-25T13:42:30.546226+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_judge_compare.log",
+      "kind": "file",
+      "size_bytes": 582,
+      "mtime_utc": "2026-12-25T14:52:49.372339+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_judge_plateau.log",
+      "kind": "file",
+      "size_bytes": 49,
+      "mtime_utc": "2026-12-25T14:14:30.183275+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_lm_sweep_eval.log",
+      "kind": "file",
+      "size_bytes": 5899,
+      "mtime_utc": "2026-12-25T17:54:43.911122+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_main_queue.log",
+      "kind": "file",
+      "size_bytes": 1097,
+      "mtime_utc": "2026-12-27T13:42:52.787024+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_overnight_daemon.log",
+      "kind": "file",
+      "size_bytes": 2495,
+      "mtime_utc": "2026-12-27T08:41:31.492717+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_pools.log",
+      "kind": "file",
+      "size_bytes": 526,
+      "mtime_utc": "2026-12-25T12:18:25.576329+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_precompute.log",
+      "kind": "file",
+      "size_bytes": 397,
+      "mtime_utc": "2026-12-25T10:50:58.266140+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_prepare_eval.log",
+      "kind": "file",
+      "size_bytes": 136,
+      "mtime_utc": "2026-12-24T17:31:36.790464+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_prepare_train.log",
+      "kind": "file",
+      "size_bytes": 540,
+      "mtime_utc": "2026-12-24T17:49:33.950010+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_raycast_validation.log",
+      "kind": "file",
+      "size_bytes": 693,
+      "mtime_utc": "2026-12-24T17:28:35.966230+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_seed0_post.done",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-27T21:32:56.913777+00:00",
+      "content_preview": ""
+    },
+    {
+      "name": "mm_seed0_post.log",
+      "kind": "file",
+      "size_bytes": 1545,
+      "mtime_utc": "2026-12-27T21:32:57.069782+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_seed0_queue_finish.log",
+      "kind": "file",
+      "size_bytes": 0,
+      "mtime_utc": "2026-12-27T00:54:03.443894+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_stop_after_seed0.log",
+      "kind": "file",
+      "size_bytes": 1361,
+      "mtime_utc": "2026-12-27T21:32:57.069782+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_tests.log",
+      "kind": "file",
+      "size_bytes": 99,
+      "mtime_utc": "2026-12-24T17:30:22.943244+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_timing.log",
+      "kind": "file",
+      "size_bytes": 5481,
+      "mtime_utc": "2026-12-25T13:42:25.037658+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_timing_chain.log",
+      "kind": "file",
+      "size_bytes": 59,
+      "mtime_utc": "2026-12-25T12:15:25.864770+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_timing_chain_try1.log",
+      "kind": "file",
+      "size_bytes": 317,
+      "mtime_utc": "2026-12-25T11:48:16.379489+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "mm_timing_try1.log",
+      "kind": "file",
+      "size_bytes": 3280,
+      "mtime_utc": "2026-12-25T11:47:17.996962+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "reeval_cov.log",
+      "kind": "file",
+      "size_bytes": 967,
+      "mtime_utc": "2026-12-24T22:20:07.764201+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "reeval_real.log",
+      "kind": "file",
+      "size_bytes": 878,
+      "mtime_utc": "2026-12-25T08:53:09.089008+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "runs",
+      "kind": "dir",
+      "size_bytes": 4096,
+      "mtime_utc": "2026-12-25T01:22:59.477144+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "runs_lm",
+      "kind": "dir",
+      "size_bytes": 4096,
+      "mtime_utc": "2026-12-25T11:47:22.725355+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "runs_lm_sweep",
+      "kind": "dir",
+      "size_bytes": 4096,
+      "mtime_utc": "2026-12-25T10:01:33.076177+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "runs_mm",
+      "kind": "dir",
+      "size_bytes": 4096,
+      "mtime_utc": "2026-12-27T21:32:57.093782+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "runs_mm_sweep",
+      "kind": "dir",
+      "size_bytes": 4096,
+      "mtime_utc": "2026-12-25T16:33:56.916273+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "scorer_probe_s0.log",
+      "kind": "file",
+      "size_bytes": 1157,
+      "mtime_utc": "2026-12-24T19:08:46.199334+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "scorer_probe_s0_ctx.log",
+      "kind": "file",
+      "size_bytes": 506,
+      "mtime_utc": "2026-12-24T19:33:28.738481+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "scorer_probe_s1.log",
+      "kind": "file",
+      "size_bytes": 1318,
+      "mtime_utc": "2026-12-24T20:00:02.665739+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "scorer_probe_s2.log",
+      "kind": "file",
+      "size_bytes": 1314,
+      "mtime_utc": "2026-12-24T20:47:23.045037+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "smoke_Bh.log",
+      "kind": "file",
+      "size_bytes": 108,
+      "mtime_utc": "2026-12-24T19:44:57.069474+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "smoke_Bu.log",
+      "kind": "file",
+      "size_bytes": 108,
+      "mtime_utc": "2026-12-24T19:45:56.390536+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "smoke_bs.log",
+      "kind": "file",
+      "size_bytes": 108,
+      "mtime_utc": "2026-12-24T19:03:22.908150+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage1_data.log",
+      "kind": "file",
+      "size_bytes": 4788,
+      "mtime_utc": "2026-12-21T16:05:46.331636+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage2_tests.log",
+      "kind": "file",
+      "size_bytes": 7937,
+      "mtime_utc": "2026-12-21T16:11:00.357481+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage2_tests_bsup.log",
+      "kind": "file",
+      "size_bytes": 112,
+      "mtime_utc": "2026-12-24T19:02:35.698940+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage2_tests_final.log",
+      "kind": "file",
+      "size_bytes": 7937,
+      "mtime_utc": "2026-12-24T15:29:26.841306+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage2_tests_fixes.log",
+      "kind": "file",
+      "size_bytes": 112,
+      "mtime_utc": "2026-12-24T20:52:52.844631+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage2_tests_followup.log",
+      "kind": "file",
+      "size_bytes": 8620,
+      "mtime_utc": "2026-12-24T16:15:11.078222+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage2_tests_long_config.log",
+      "kind": "file",
+      "size_bytes": 8620,
+      "mtime_utc": "2026-12-24T16:17:30.383822+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage3_smoke.log",
+      "kind": "file",
+      "size_bytes": 1720,
+      "mtime_utc": "2026-12-21T15:39:57.755617+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage4_driver.log",
+      "kind": "file",
+      "size_bytes": 3420,
+      "mtime_utc": "2026-12-24T15:25:01.619159+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage4_extension.log",
+      "kind": "file",
+      "size_bytes": 2053,
+      "mtime_utc": "2026-12-24T15:25:15.663621+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage4_original.log",
+      "kind": "file",
+      "size_bytes": 3521,
+      "mtime_utc": "2026-12-24T15:25:15.635910+00:00",
+      "content_preview": null
+    },
+    {
+      "name": "stage4_original_aborted_par4.log",
+      "kind": "file",
+      "size_bytes": 152,
+      "mtime_utc": "2026-12-21T16:11:14.835674+00:00",
+      "content_preview": null
+    }
+  ],
+  "mm_E_s1_log_tail": []
+}
