@@ -110,3 +110,29 @@ gap_probe: 220207:bash /home/aarnav/attjep-next/scripts/mm_gap_probe.sh
 | E random (ours) | 448 | 50k | 84.34 | 85.95 | 83.66 | 12.53 | 11.97 | 12.77 | 19.1 |
 | C full history (ours) | 448 | 50k | 84.46 | 86.05 | 83.78 | 12.49 | 11.92 | 12.73 | 19.6 |
 | G GRU (ours) | 1336 | 50k | 85.66 | 87.26 | 84.97 | 12.33 | 11.74 | 12.58 | 21.2 |
+
+## Restore & Relaunch Verified (2026-12-28 11:14:16 IST / 2026-12-28T05:44:16Z)
+
+- Probe phase status: `ALL_9_PROBES_DONE` (exit rc=0)
+- Markers restored in `/home/aarnav/attjep/logs`: removed `OVERNIGHT_HALT`, `mm_e_bh_seeds12.done`, `mm_overnight.done`; restored `ALLOW_MM_E_BH_SEEDS_1_2` and `PAUSE_GRID`.
+- Relaunch wrapper PID: `229985` (job list: `E:1,Bh:1,E:2,Bh:2`; `STATUS_MORNING.md` reset from `COMPLETED_STOPPED` to `RUNNING`)
+- Verified `pilot_mm.train` running: **`Bh s1`** (PID `230005`, after 10s)
+  - cmdline: `/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant Bh --seed 1 --steps 50000 --lm 0 --out runs_mm `
+- Verification / `meta.json` diff:
+META_DIFF_EXACT_MATCH: only name, seed, and args.seed differ:
+  - `args.seed`: s0=0 vs s1=1
+  - `name`: s0='mm_Bh_s0' vs s1='mm_Bh_s1'
+  - `seed`: s0=0 vs s1=1
+
+### Fixed MapProbe Results Summary
+| Variant | State dim | Steps | Walls Acc all (%) | Seen (%) | Unseen (%) | Objects MSE all | Seen MSE | Unseen MSE | Time (m) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A window (ours) | 448 | 50k | 84.37 | 85.98 | 83.68 | 12.59 | 12.01 | 12.83 | 19.8 |
+| B learned pose (ours) | 448 | 50k | 84.39 | 86.00 | 83.71 | 12.49 | 11.92 | 12.74 | 19.9 |
+| D oracle (ours) | 448 | 50k | 84.45 | 86.05 | 83.77 | 12.60 | 12.02 | 12.85 | 20.0 |
+| Geom frustum pose+FOV (ours) | 448 | 50k | 84.34 | 85.94 | 83.66 | 12.50 | 11.94 | 12.74 | 20.0 |
+| Bc content-only scorer (ours) | 448 | 50k | 84.35 | 85.96 | 83.66 | 12.57 | 12.00 | 12.81 | 19.9 |
+| Bh content-only soft-to-hard (ours) | 448 | 50k | 84.41 | 86.00 | 83.73 | 12.50 | 11.94 | 12.74 | 19.9 |
+| E random (ours) | 448 | 50k | 84.34 | 85.95 | 83.66 | 12.53 | 11.97 | 12.77 | 19.1 |
+| C full history (ours) | 448 | 50k | 84.46 | 86.05 | 83.78 | 12.49 | 11.92 | 12.73 | 19.6 |
+| G GRU (ours) | 1336 | 50k | 85.66 | 87.26 | 84.97 | 12.33 | 11.74 | 12.58 | 21.2 |
