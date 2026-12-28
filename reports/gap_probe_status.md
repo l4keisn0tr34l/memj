@@ -88,3 +88,25 @@ gap_probe: 220207:bash /home/aarnav/attjep-next/scripts/mm_gap_probe.sh
 228957:bash /home/aarnav/attjep-next/scripts/mm_gap_probe.sh
 <none>
 ```
+
+## All 9 Fixed MapProbes Complete (2026-12-28 11:13:34 IST / 2026-12-28T05:43:34Z)
+
+- **50k Guard Verdict:** **PASS (both A s0 & G s0 passed — running remaining 7 models)**
+- **mm_A_s0** ([h_t (192), z_t (256)], 448d, 19.8 min): val walls acc@40k=84.45%, acc@50k=84.45%, max=84.45%, delta=+0.003 pp, drop_from_max=0.002 pp -> **PASS** (eval all: walls 84.37%, obj MSE 12.59)
+  - val curve: 2k:81.12%, 6k:83.14%, 10k:83.66%, 20k:84.07%, 30k:84.33%, 40k:84.45%, 46k:84.42%, 50k:84.45%
+- **mm_G_s0** ([gru_h0..h2 (1080), z_t (256)], 1336d, 21.2 min): val walls acc@40k=85.74%, acc@50k=85.79%, max=85.79%, delta=+0.050 pp, drop_from_max=0.000 pp -> **PASS** (eval all: walls 85.66%, obj MSE 12.33)
+  - val curve: 2k:81.26%, 6k:84.18%, 10k:84.83%, 20k:85.36%, 30k:85.63%, 40k:85.74%, 46k:85.73%, 50k:85.79%
+
+### All 9 Seed-0 Models (`results/mm_mapprobe_fixed/mm_probe_table_fixed.md`)
+
+| Variant | State dim | Steps | Walls Acc all (%) | Seen (%) | Unseen (%) | Objects MSE all | Seen MSE | Unseen MSE | Time (m) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| A window (ours) | 448 | 50k | 84.37 | 85.98 | 83.68 | 12.59 | 12.01 | 12.83 | 19.8 |
+| B learned pose (ours) | 448 | 50k | 84.39 | 86.00 | 83.71 | 12.49 | 11.92 | 12.74 | 19.9 |
+| D oracle (ours) | 448 | 50k | 84.45 | 86.05 | 83.77 | 12.60 | 12.02 | 12.85 | 20.0 |
+| Geom frustum pose+FOV (ours) | 448 | 50k | 84.34 | 85.94 | 83.66 | 12.50 | 11.94 | 12.74 | 20.0 |
+| Bc content-only scorer (ours) | 448 | 50k | 84.35 | 85.96 | 83.66 | 12.57 | 12.00 | 12.81 | 19.9 |
+| Bh content-only soft-to-hard (ours) | 448 | 50k | 84.41 | 86.00 | 83.73 | 12.50 | 11.94 | 12.74 | 19.9 |
+| E random (ours) | 448 | 50k | 84.34 | 85.95 | 83.66 | 12.53 | 11.97 | 12.77 | 19.1 |
+| C full history (ours) | 448 | 50k | 84.46 | 86.05 | 83.78 | 12.49 | 11.92 | 12.73 | 19.6 |
+| G GRU (ours) | 1336 | 50k | 85.66 | 87.26 | 84.97 | 12.33 | 11.74 | 12.58 | 21.2 |
