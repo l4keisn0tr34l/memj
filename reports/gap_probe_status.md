@@ -44,3 +44,20 @@ Note in the status report that the halted wrapper writes COMPLETED_STOPPED to ST
 
 - Verified `origin/next-steps:approvals/watchdog.approved` (`b5134a0`): `VALID: sha256 match (c9dc75b095b8...)`.
 - Mode transitioned from `REPORT_ONLY` to `ACTIVE` (passive while `mm_gap_probe.sh` is alive; max 2 relaunches).
+
+## Watchdog Heartbeat (ACTIVE) (2026-12-28 07:21:20 IST / 2026-12-28T01:51:20Z)
+
+- Action: `PASSIVE_GAP_PROBE_ALIVE`
+- `gap_probe_alive=1`, `pipe_run=1`, `seeds_done=0`, `OVERNIGHT_HALT=1`
+- Relaunches used: `0/2`
+- Active procs:
+```
+gap_probe: 220207:bash /home/aarnav/attjep-next/scripts/mm_gap_probe.sh
+207497:bash scripts/mm_seed0_post.sh
+214868:.venv/bin/python -m pilot_mm.queue --jobs E:1,Bh:1,E:2,Bh:2 --max_seed 0 --allow_e_bh_seeds_1_2 --lm 0 --steps 50000 --parallel 1 --out runs
+214869:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant E --seed 1 --steps 50000 --lm 0 --out runs_mm
+214898:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant E --seed 1 --steps 50000 --lm 0 --out runs_mm
+214899:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant E --seed 1 --steps 50000 --lm 0 --out runs_mm
+214900:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant E --seed 1 --steps 50000 --lm 0 --out runs_mm
+214901:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant E --seed 1 --steps 50000 --lm 0 --out runs_mm
+```
