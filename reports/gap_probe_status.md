@@ -68,3 +68,11 @@ gap_probe: 220207:bash /home/aarnav/attjep-next/scripts/mm_gap_probe.sh
 - Confirmed `pilot_mm.queue`, `mm_seed0_post.sh`, and `mm_stop_after_seed0.sh` all exited cleanly with no `Bh s1` started.
 - Note: the halted wrapper wrote `COMPLETED_STOPPED` to `STATUS_MORNING.md`; this is expected and gets corrected by the relaunch.
 - `RESTORE_NEEDED=1` armed; proceeding to GPU check and fixed MapProbe pilots.
+
+## 50k Pilot Guard PASSED (2026-12-28 08:54:15 IST / 2026-12-28T03:24:15Z)
+
+- **50k Guard Verdict:** **PASS (both A s0 & G s0 passed — running remaining 7 models)**
+- **mm_A_s0** ([h_t (192), z_t (256)], 448d, 19.8 min): val walls acc@40k=84.45%, acc@50k=84.45%, max=84.45%, delta=+0.003 pp, drop_from_max=0.002 pp -> **PASS** (eval all: walls 84.37%, obj MSE 12.59)
+  - val curve: 2k:81.12%, 6k:83.14%, 10k:83.66%, 20k:84.07%, 30k:84.33%, 40k:84.45%, 46k:84.42%, 50k:84.45%
+- **mm_G_s0** ([gru_h0..h2 (1080), z_t (256)], 1336d, 21.2 min): val walls acc@40k=85.74%, acc@50k=85.79%, max=85.79%, delta=+0.050 pp, drop_from_max=0.000 pp -> **PASS** (eval all: walls 85.66%, obj MSE 12.33)
+  - val curve: 2k:81.26%, 6k:84.18%, 10k:84.83%, 20k:85.36%, 30k:85.63%, 40k:85.74%, 46k:85.73%, 50k:85.79%
