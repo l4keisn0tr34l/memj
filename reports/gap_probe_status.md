@@ -76,3 +76,15 @@ gap_probe: 220207:bash /home/aarnav/attjep-next/scripts/mm_gap_probe.sh
   - val curve: 2k:81.12%, 6k:83.14%, 10k:83.66%, 20k:84.07%, 30k:84.33%, 40k:84.45%, 46k:84.42%, 50k:84.45%
 - **mm_G_s0** ([gru_h0..h2 (1080), z_t (256)], 1336d, 21.2 min): val walls acc@40k=85.74%, acc@50k=85.79%, max=85.79%, delta=+0.050 pp, drop_from_max=0.000 pp -> **PASS** (eval all: walls 85.66%, obj MSE 12.33)
   - val curve: 2k:81.26%, 6k:84.18%, 10k:84.83%, 20k:85.36%, 30k:85.63%, 40k:85.74%, 46k:85.73%, 50k:85.79%
+
+## Watchdog Heartbeat (ACTIVE) (2026-12-28 09:25:02 IST / 2026-12-28T03:55:02Z)
+
+- Action: `PASSIVE_GAP_PROBE_ALIVE`
+- `gap_probe_alive=1`, `pipe_run=0`, `seeds_done=0`, `OVERNIGHT_HALT=1`
+- Relaunches used: `0/2`
+- Active procs:
+```
+gap_probe: 220207:bash /home/aarnav/attjep-next/scripts/mm_gap_probe.sh
+228957:bash /home/aarnav/attjep-next/scripts/mm_gap_probe.sh
+<none>
+```
