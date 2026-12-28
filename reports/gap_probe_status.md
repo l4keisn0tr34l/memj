@@ -61,3 +61,10 @@ gap_probe: 220207:bash /home/aarnav/attjep-next/scripts/mm_gap_probe.sh
 214900:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant E --seed 1 --steps 50000 --lm 0 --out runs_mm
 214901:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant E --seed 1 --steps 50000 --lm 0 --out runs_mm
 ```
+
+## E s1 Finished & Queue Halted (2026-12-28 08:12:37 IST / 2026-12-28T02:42:37Z)
+
+- Verified `runs_mm/mm_E_s1/ckpt_final.pt`, `train_done.json`, `results/mm_test/mm_E_s1.json`, and `post_done`.
+- Confirmed `pilot_mm.queue`, `mm_seed0_post.sh`, and `mm_stop_after_seed0.sh` all exited cleanly with no `Bh s1` started.
+- Note: the halted wrapper wrote `COMPLETED_STOPPED` to `STATUS_MORNING.md`; this is expected and gets corrected by the relaunch.
+- `RESTORE_NEEDED=1` armed; proceeding to GPU check and fixed MapProbe pilots.
