@@ -1,4 +1,4 @@
-> Copy of the plan doc (https://claude.ai/artifact/DLgZjgYAPVGSd4fDxx966B), exported 29 Dec 2026 for review. The doc is the master copy.
+> Copy of the plan doc (https://claude.ai/artifact/DLgZjgYAPVGSd4fDxx966B), exported 29 Dec 2026. The doc is the master copy. **v2 (29 Dec):** folds in the audit agent's review (`reports/carbon_plan_review_q1.md`, commit 197e39a) with the user's approval; pending the audit agent's re-review before it is final. What changed from v1 is listed at the end.
 
 # Execution plan: retrieval and uncertainty in stochastic world models
 
@@ -6,179 +6,190 @@
 
 The paper asks whether retrieval makes a stochastic world model confident in the right places: certain where retrieved history settles the future, and still uncertain where it cannot. It is tested on two benchmarks, Memory Maze and LoopNav (Minecraft), with a JEDI-style latent diffusion predictor.
 
-- **Main question:** does a world model with retrieval become confident only where memory settles the future, and stay calibrated elsewhere? If not, a method that fixes it.
+- **Main question:** does a world model with retrieval become confident only where memory settles the future, and stay calibrated elsewhere? If not, a method that fixes it. The method is built on whichever retrieval works best during imagination, by default the position-based picker; it does not have to be content-only.
 - **Sub-question:** what happens to that confidence when a content-only picker fetches the wrong memories during imagination (the collapse seen in the Memory Maze pilot)?
-- **Why two benchmarks:** Memory Maze gives an exact answer key (every wall tile is either seen before or never seen); LoopNav gives realistic 3D revisits in a static Minecraft world, with public data and diffusion baselines.
-- **Starting point:** the deterministic Memory Maze pilot (seed 0 done, seeds 1–2 finishing 29 Dec) supplies the retrieval variants, controls, judge and evaluation code.
+- **Why two benchmarks:** Memory Maze gives an exact answer key (every wall tile is seen before or not); LoopNav gives realistic 3D revisits in a static Minecraft world, with public data and diffusion baselines.
+- **Starting point:** the deterministic Memory Maze pilot (3 seeds done) supplies the retrieval variants, controls, judge and evaluation code.
 
 ## Hypotheses
 
 Each hypothesis is stated before any stochastic results exist, with the measurement that decides it.
 
-1. **H1 — retrieval sharpens where it should.** With retrieval that works (oracle, position-based), predictions on memory-resolvable regions are both more accurate and less spread than without memory. *Decided by:* accuracy and spread on seen tiles / revisited views, memory vs no memory.
-2. **H2 — retrieval also sharpens where it should not.** Current designs (attention over retrieved items, clean memory conditioning) make the model overconfident on regions memory cannot resolve. *Decided by:* calibration on unseen tiles / new views, memory vs no memory.
-3. **H3 — wrong retrieval makes confident errors.** When a content-only picker drifts and fetches wrong memories, predictions become confidently wrong rather than uncertain. *Decided by:* calibration on seen regions for the content picker vs the position-based picker, by imagination horizon.
-4. **H4 — a method can separate the two.** A retrieval or conditioning method can keep the gains of H1 while fixing H2 (and H3). *Decided by:* the same metrics, against all baselines, on both benchmarks.
+1. **H1 — retrieval sharpens where it should.** With retrieval that works (oracle, position-based), predictions on regions that long-term memory can settle are both more accurate and less spread than without memory. Regions still inside the 16-frame window are excluded, since the window alone settles them. *Decided by:* accuracy and spread on long-term-memory tiles / revisited views, memory vs no memory.
+2. **H2 — retrieval also sharpens where it should not.** Current designs make the model overconfident on regions memory cannot settle. *Decided by:* calibration on never-seen tiles / new views, memory vs no memory.
+3. **H3 — wrong retrieval makes confident errors.** When the content-only picker drifts and fetches the wrong memories, predictions become confidently wrong rather than uncertain. *Decided by:* the confidently-wrong rate on tiles that were seen but not covered by the fetched memories, content-only vs position-based picker, by horizon.
+4. **H4 — a method can separate the two.** A method keeps the gains of H1 while fixing H2 (and H3). *Decided by:* the same metrics, against all baselines, on both benchmarks.
 
-If H2 is false (current designs are already well calibrated), the paper becomes a measurement result, and the method phase is re-scoped before spending GPU time on it.
+If H2 and H3 are both false (current designs are already well calibrated), the paper becomes a measurement result, and the method phase is re-scoped before spending GPU time on it.
 
 ## Stochastic predictor
 
-The deterministic predictor’s single output is replaced by JEDI-style latent diffusion; everything else in the pilot pipeline stays, so deterministic vs stochastic is a one-change comparison.
+The deterministic predictor's single output is replaced by JEDI-style latent diffusion; retrieval and the predictor stay as they are.
 
-**Taken from JEDI** ([Lim et al., 2026](https://arxiv.org/abs/2605.13013)):
+**Design:**
 
-- EDM preconditioning, with the noise level drawn from a log-normal distribution.
-- Euler sampler with 3 steps per imagined frame.
-- In training, the next step’s input is chosen at random (50/50) between the model’s own predicted latent and the encoder’s latent, so the model practises on its own outputs.
+- The pilot's predictor (window transformer with the 8 retrieved memories, or full attention) runs once per imagined step and produces a context vector, exactly as now. Retrieval code is unchanged.
+- A small denoiser on top of that context vector replaces the pilot's single-output head. It works on the 256-number frame code and never re-runs the transformer, so sampling stays cheap and full attention keeps its fast caching.
+- **What trains what:** the decoder learns only to reconstruct real frames from their codes; the predictor and denoiser learn only to denoise the next frame's code (whose own gradient is stopped, as in JEDI); the encoder learns from both, with JEDI's lower learning rate (0.3×) for the denoising signal. No pixel loss reaches the denoiser, so it cannot learn to output a blurred average.
 
-**Kept from the pilot:**
+**Taken from JEDI** ([Lim et al., 2026](https://arxiv.org/abs/2605.13013)): EDM preconditioning, noise levels drawn from a log-normal distribution, Euler sampler with 3 steps per imagined frame (5 steps as a side check), no extra sampling noise, and training on the model's own predictions (its one-shot denoised output fed back into the history).
 
-- The window transformer becomes the denoiser: it receives the noised next latent plus its noise level, the 16-frame window, and the 8 retrieved memories through the same cross-attention. Retrieval code is unchanged.
-- Encoder and decoder train jointly as in the pilot; nothing is frozen. The decoder is needed because both benchmarks are scored on pixels.
-- Same data, training steps and seeds as the matching deterministic runs, which stay in every table.
+**Not adopted: full JEDI** (a decoder-free latent). JEDI's latent stays useful thanks to reward and termination heads, which these benchmarks lack, and both benchmarks are scored on pixels.
 
-**Not adopted now: full JEDI** (latent learned from the diffusion loss alone, no decoder shaping it). JEDI’s encoder also learns from reward and termination heads, and both benchmarks have sparse or no reward, so the latent could collapse. It is kept as a later robustness check, not the main model.
+**Guard against collapse:** removing the pilot's image loss on predictions removes one guard against the frame codes collapsing. The weight of the denoising signal into the encoder is screened before full runs, with the pilot's 25 Dec checks (code spread and effective rank, reconstruction quality); if no weight passes, work stops and options are reported.
 
-**Open:** confirm with Arsh that “JEDI-style” means JEDI’s diffusion dynamics on this pipeline (recommended), not full JEDI.
+**Deterministic comparisons:** a deterministic twin trained the same way (plain regression instead of denoising), and the same stochastic model asked for its single average guess. The existing pilot checkpoints are a labelled extra reference only, since they were trained differently.
 
 ## Retrieval variants
 
-Six ways of choosing memories, each trained in both a deterministic and a stochastic version, on both benchmarks.
+Six ways of choosing memories, each in a deterministic and a stochastic version, on both benchmarks.
 
 | Variant | How it picks 8 memories | Role in the paper | LoopNav note |
 | --- | --- | --- | --- |
 | No memory | None; 16-frame window only | Floor | — |
 | Random real | 8 random past real frames | Is any memory enough? | — |
-| Full attention | Attends to every past frame | Strong standard baseline | History is long at 20 FPS; needs a strided history, stated openly |
-| Position-based | Past views whose camera view overlaps the current one | Retrieval that works during imagination | Overlap computed from recorded position, yaw and pitch, without occlusion |
+| Full attention | Attends to every past frame | Strong standard baseline | Fits unstrided at 5 FPS (loops are a few hundred frames) |
+| Position-based | Past views whose camera view overlaps the current one, from position alone (walls ignored) | Retrieval that works during imagination; default base for the method | Overlap from recorded position, yaw and pitch |
 | Oracle | Memory Maze: frames that saw the tiles to be predicted. LoopNav: past frames closest to the true next frame | Ceiling | Uses the future; ceiling only |
 | Content-only picker | Learned, by appearance only | Sub-question (H3) | Same picker as the Memory Maze pilot |
 
-The position-based picker and the oracle use privileged information on purpose: the main question is about uncertainty, so retrieval quality is held fixed with pickers known to work. Agent position also enters the predictor’s tokens for every variant, as in the pilot.
+The position-based picker uses the agent's own position (like odometry), which every variant also receives in its tokens; it never uses the maze map or visibility. The oracle uses the answer key on purpose and is a ceiling only. No method uses simulator labels.
 
 ## Benchmarks and answer keys
 
-Both benchmarks have a ground-truth split between what memory can settle and what it cannot, which the main question needs.
+Both benchmarks need imagined stretches where memory can settle the answer and stretches where it cannot.
 
 |  | Memory Maze 9×9 | LoopNav (Minecraft) |
 | --- | --- | --- |
-| Data | Official offline dataset: 11,100 train, 500 validation (100 tune / 400 verdict), 1,000 test episodes | [Public dataset](https://huggingface.co/datasets/kevinLian/LoopNav): 17,280 train, 960 validation, 960 test loops |
-| Frames | 64×64, as in the pilot | 640×360 at 20 FPS; downscaled and strided by us |
-| Imagination test | 100 steps from starts at steps 500–900 | Outbound half as context, return leg imagined (LoopNav’s own protocol) |
-| Memory can settle it | Wall tiles visible in any real frame before the start | Return-leg views whose camera overlaps an outbound view |
-| Memory cannot | Tiles never seen before the start | New views, mainly the C leg of ABCA loops |
-| Read by | The pilot’s frozen pixel judge (91.0% on real frames) | Image metrics on the frame; no tile judge |
+| Data | Official offline dataset: 11,100 train, 500 validation (100 tune / 400 verdict), 1,000 test episodes | [Public dataset](https://huggingface.co/datasets/kevinLian/LoopNav), ABA + ABCA loops: 15,360 train, 1,920 validation, 1,920 test (TURN loops left out: they spin in place) |
+| Frames | 64×64, as in the pilot | 640×360 at 20 FPS; reduced to 128×72 at 5 FPS |
+| Imagination test | 100 steps from starts at steps 32, 75, 150, 500 and 800 | ABA: A→B shown, B→A imagined. ABCA: LoopNav's own test (A→B→C shown, C→A imagined), plus A→B shown and B→C→A imagined |
+| Memory can settle it | Tiles seen in a real frame before the start, split into "still in the 16-frame window" and "long-term memory" | Imagined views whose camera overlaps a shown view |
+| Memory cannot | Tiles never seen before the start | Views with no overlap, mainly the B→C stretch |
+| Read by | The pilot's frozen pixel judge (91.0% on real frames) | Image metrics on the frame; no tile judge |
 
-**LoopNav preprocessing (to fix before training):**
+**Why the early starts:** from starts at steps 500–900, almost every visible tile has already been seen (0.06% never seen; 0% at step 900), so "uncertain where memory cannot help" would have nothing to test. From step 32, 41% of visible tiles are never seen; from step 150, about 5%. The pilot's starts (500–900) are also reported, for comparison with the pilot.
 
-- **Frame size:** 128×72 keeps the aspect ratio; 64×64 reuses the pilot’s encoder unchanged. Recommend 128×72.
-- **Frame rate:** keep every 4th frame (5 FPS), summing the actions in between; LoopNav records one action per step.
-- **Disk:** an estimate of about 50 GB for the full training split at 64×64 and 5 FPS, more at 128×72; to be checked against the actual download before committing.
-- **Answer key check:** the overlap test ignores occlusion, so labels are checked by eye on a sample of loops before use.
+**LoopNav preprocessing:**
 
-LoopNav’s published diffusion baseline DIAMOND was trained at 320×180, so its FVD, LPIPS and SSIM numbers are cited for context, not compared directly.
+- **Frames:** 128×72 at 5 FPS (every 4th frame). The encoder and decoder get one extra stage for the larger frame; the frame code stays 256 numbers.
+- **Actions:** LoopNav takes one action per tick (forward, jump or camera turn). The 4 ticks between kept frames are kept in order, not summed, since turning then stepping differs from stepping then turning.
+- **Data:** the full download is about 774 GB. Archives are streamed (downloaded, reduced, deleted), so the disk holds only the reduced data (about 80 GB for train and validation). A 2-village check of the pipeline and answer key comes first; test villages are reduced only at the end.
+- **Answer key check:** the overlap test ignores walls and buildings, so it is checked by eye on a sample of loops and reported at more than one threshold.
+- **Context only:** LoopNav's published DIAMOND baseline predicts at 64×36 and upsamples to 320×180, so its numbers are cited, not compared directly. Long ABCA loops (range 50) leave the village into open grass, which the LoopNav paper notes inflates scores; these are flagged.
 
 ## Measuring uncertainty
 
-Every imagined step is sampled N = 16 times, and every metric is reported separately for what memory can settle and what it cannot, by horizon (steps 1–10, 11–25, 26–50, 51–100 on Memory Maze; early and late return leg on LoopNav).
+Each imagined test is run as 16 separate imagined futures from the same start, each built on its own previous guesses and fetching its own memories (16 one-step guesses on a single history would fake agreement). N = 16 everywhere, including tuning. Every metric is reported by category and by horizon (steps 1–10, 11–25, 26–50, 51–100 on Memory Maze; early and late imagined stretch on LoopNav).
 
-**Memory Maze (per wall tile):** the share of the 16 samples the judge reads as wall gives a probability of wall.
+**Memory Maze categories (per visible tile):** still in the 16-frame window; long-term memory, split by how many of the 16 futures fetched a memory showing that tile (none, some, all); never seen.
+
+**Memory Maze scores:** the share of the 16 futures the judge reads as wall gives a probability of wall (with half a vote added on each side, so a unanimous wrong answer cannot score infinitely badly).
 
 - Accuracy: raw and balanced, of the majority reading.
-- Calibration: Brier score, log-likelihood, and reliability (when the model says 70% wall, is it a wall about 70% of the time?).
-- Sharpness: average entropy of the wall probability.
-- Scored twice: against the true layout, and against the judge’s reading of the real frame, so judge errors (about 9% on real frames) are not blamed on the model.
+- Calibration: Brier score, log-likelihood, calibration error and a reliability table (when the model says 70% wall, is it a wall about 70% of the time?).
+- Disagreement between futures, with the judge's own per-frame unsureness subtracted, so judge errors are not counted as model doubt.
+- Confidently wrong: how often at least 15 of 16 futures agree on the wrong answer.
+- Scored against the true layout, against the judge's reading of the real frame, and on tiles the judge reads correctly in the real frame.
 
-**LoopNav (per frame):**
+**LoopNav scores (per frame):**
 
-- Error: LPIPS and latent error of each sample against the true frame, averaged and best of 16.
-- Spread: average LPIPS between pairs of samples.
-- Calibration: whether spread predicts error (frames with more spread should have more error), as a correlation and a binned reliability plot.
-- LoopNav’s own FVD, LPIPS and SSIM on the return leg, for context.
+- Error: LPIPS and latent error of each future against the true frame, average and best of 16.
+- A proper score (energy score) that rewards being close and punishes spread that is too narrow or too wide, in latent space and in LPIPS feature space.
+- Calibration: whether the size of the spread matches the size of the error (binned; a correlation alone cannot catch spread that is 10 times too small).
+- LoopNav's own metrics, including its headline spatial-consistency score, and FVD, LPIPS and SSIM for context.
 
-**What “good” means:** where memory cannot settle the answer, the target is calibration, not maximum uncertainty. Some unseen Memory Maze tiles are predictable from maze structure (pillars are always walls), and a model should get credit for that.
+**Diagnostic:** for pickers whose choice depends on the imagined frames (content-only, random), a run where all 16 futures share one set of memories, against one where each fetches its own, shows whether shared wrong memories make the futures agree. The position-based picker and the oracle pick the same memories for all futures by construction, so any false agreement there comes from the denoiser.
+
+**What "good" means:** where memory cannot settle the answer, the target is calibration, not maximum uncertainty; some unseen tiles are predictable from maze structure (pillars are always walls).
 
 Deterministic models have no spread, so they enter the accuracy comparisons only.
 
 ## Method phase
 
-The method is chosen after the first measurement shows which failure is real; choosing it now would be guessing.
+The method is chosen after the first measurement shows which failure is real. All candidates use no simulator labels and work with any picker.
 
 | If the measurement shows | Candidate methods |
 | --- | --- |
-| H2: overconfident where memory cannot settle the answer | Scale how strongly the denoiser relies on retrieved memories by how well they cover the region being predicted; train with memories randomly dropped, so the model learns what to do without them |
-| H3: confidently wrong when retrieval is wrong | Gate memory use by agreement among the retrieved memories, or by the spread of the model’s own samples |
-| Both | Combine the two gates, tested separately first |
+| H2: overconfident where memory cannot settle the answer | Train with memories sometimes hidden and sometimes replaced by unrelated frames from the same run, so the model learns to check whether a memory fits what it sees and widens its guesses when it does not |
+| H3: confidently wrong when retrieval is wrong | Each future fetches its memories with some randomness, plus a "none fit" option, so futures spread out when the picker is unsure |
+| Either, if the first fixes are not enough | A training penalty when two sampled futures agree on a wrong answer, plus keeping imagined-time picks close to real-time picks |
 
-**Success criterion (fixed now):** on the verdict split, over 3 seeds, the method improves calibration where memory cannot settle the answer, by more than twice the seed-to-seed spread, without losing accuracy where it can, on both benchmarks. The bar for a main-conference submission is higher: the method should also improve long-horizon accuracy, or win on the downstream test below. Test results are reported, never used to choose.
-
-The parked loop-closure idea (correcting the imagined state from a trusted memory) fits here only if a confidence gate proves reliable first.
+**Success criterion (fixed now):** on the verdict split, over 3 seeds, the method improves calibration where memory cannot settle the answer, by more than twice the seed-to-seed spread, without losing accuracy where it can, on both benchmarks. The bar for a main-conference submission is higher: the method should also improve long-horizon accuracy, or win on a downstream test below. Test results are reported, never used to choose.
 
 ## Downstream benefit
 
-The paper has to show that a model which is honest about what memory settles works better, not only that it is better calibrated. Two tests, cheapest first, both after the method phase:
+The paper has to show that a model honest about what memory settles leads to better decisions, not only better calibration. Three tests, cheapest first, after the method phase:
 
-1. **Trusting imagination (offline, cheap).** The model answers questions from its own imagined rollouts, such as whether a tile ahead is a wall, and may decline when unsure. Success: the answers it gives with confidence are more often right than the baselines’ (a risk–coverage curve), on both benchmarks.
-2. **Exploring where memory is thin (Memory Maze, online).** An agent picks moves that lead to where the model is unsure. Success: it sees more of the maze within a fixed number of steps than random or novelty-seeking exploration. This needs the Memory Maze environment running, not only the offline dataset, which is extra setup.
+1. **Trusting imagination (offline).** The model answers questions from its own imagined futures, such as whether a tile ahead is a wall, and may decline when unsure. Success: its confident answers are right more often than the baselines' (risk–coverage curve), on both benchmarks.
+2. **Looking only when unsure (offline).** During a long imagined stretch, the model may ask for a real frame when it is unsure. Success: the most accuracy per real frame used, on both benchmarks.
+3. **Navigating with imagined futures (Memory Maze).** A planner reaches targets using the 16 futures, avoiding or checking paths where they disagree. The memoryless model wastes steps re-checking; an overconfident one commits to dead ends. Needs the Memory Maze environment or a grid version of it.
 
-A fifth hypothesis follows: **H5 — calibrated memory helps decisions,** decided by these two tests.
+A fifth hypothesis follows: **H5 — calibrated memory helps decisions,** decided by these tests.
 
 ## Rigour
 
 Every choice that could be tuned after seeing results is fixed in this plan, before any stochastic run.
 
 - **Seeds:** 3 per variant for every number in the paper; seed 0 first as a screen.
-- **Splits:** tune, verdict and test kept apart. Memory Maze reuses the pilot’s frozen 100 / 400 / 1,000 split; LoopNav uses its own validation split, divided the same way, and its test split. Decisions use the verdict split only.
-- **Fixed in advance:** N = 16 samples, the horizon bands, the answer-key thresholds, training steps, and the success criterion above.
-- **Paired comparisons:** deterministic and stochastic versions of each variant share data, steps and seeds; differences are reported with seed spread.
-- **No silent changes:** any change to this plan (frame size, sampler steps, a metric) is written here with the reason before it is run.
-- **Review:** the build plan for each stage goes to the audit agent before code is written, and results are checked against this plan before they are reported.
+- **Splits:** tune, verdict and test kept apart. Memory Maze reuses the pilot's frozen 100 / 400 / 1,000 split; LoopNav divides its validation split the same way and keeps its test split. Decisions use the verdict split only.
+- **Fixed in advance:** N = 16 futures, 3 sampler steps, start points, horizon bands, categories, answer-key thresholds, training steps, and the success criterion above.
+- **Paired comparisons:** deterministic and stochastic versions share data, steps and seeds; differences are reported with seed spread.
+- **No silent changes:** any change to this plan is written here with the reason before it is run.
+- **Review:** each stage's build spec goes to the audit agent before code is written, and results are checked against this plan before they are reported.
 
 ## Timeline
 
-Building happens on the PC until GPU access on 6 January; full runs happen on Arsh’s GPUs after it.
+Building happens on the PC until GPU access on 6 January; full runs happen on Arsh's GPUs after it.
 
 | Item | Dates (proposed) | Where |
 | --- | --- | --- |
 | Pilot seeds 1–2 done | 29 Dec | PC (done) |
-| Build stochastic model | 29 Dec – 2 Jan | PC |
-| LoopNav data and answer key | 30 Dec – 5 Jan | PC |
-| Memory Maze test run (stochastic, seed 0) | 3 – 5 Jan | PC |
+| Build stochastic model | 30 Dec – 2 Jan | PC |
+| LoopNav download, reduction and answer key | 30 Dec – 5 Jan | PC |
+| Memory Maze first runs (seed 0: no memory, position-based, content-only) | 2 – 5 Jan | PC |
 | GPU access | 6 Jan | — |
 | Memory Maze, all variants | 6 – 12 Jan | Arsh's GPUs |
 | LoopNav, all variants | 10 – 18 Jan | Arsh's GPUs |
 | Method decision | 19 Jan | — |
 | Method, seeds 1–2 | 19 Jan – 9 Feb | Arsh's GPUs |
 
-All seed-0 results on both benchmarks come before the method decision on 19 January; dates are a plan and move with results.
+Dates are a plan and move with results.
 
 ## Risks
 
-The biggest risk is H2 turning out false, which would make the first result a measurement rather than a method.
-
 | Risk | Early sign | Response |
 | --- | --- | --- |
-| Current retrieval is already well calibrated (H2 false) | Seed-0 calibration on unseen regions matches no-memory | Re-scope the method phase before spending GPU time; keep the measurement as a workshop result |
-| LoopNav setup takes longer than planned | Download size or preprocessing over budget | Memory Maze results go first; LoopNav joins when ready |
-| LoopNav answer key is noisy (overlap test ignores occlusion) | Visual check disagrees on many frames | Tighten thresholds; report results at more than one threshold |
-| Judge errors distort Memory Maze calibration | Large gap between the two scorings | Lead with judge-referenced scores; report both |
-| Stochastic model is weak at this scale | Sample quality clearly worse than deterministic accuracy | Report it; compare accuracy against the deterministic twin |
-| Sampling cost (16 samples × 3 steps per imagined frame) | Evaluation time per variant | Development on the PC; full evaluations on Arsh’s GPUs |
+| Current retrieval is already well calibrated (H2 and H3 false) | Seed-0 calibration on never-seen tiles matches no-memory | Re-scope the method phase before spending GPU time |
+| Frame codes collapse without the pilot's image loss on predictions | Code spread or effective rank falls in the screen | Stop and report options; nothing is changed silently |
+| LoopNav setup takes longer than planned | Download or reduction behind schedule | Memory Maze results go first; LoopNav joins when ready |
+| LoopNav answer key is noisy (overlap ignores walls) | Visual check disagrees on many frames | Tighten thresholds; report more than one |
+| Judge errors distort Memory Maze calibration | Large gap between the scorings | Lead with judge-referenced scores; report all |
+| Stochastic model is weak at this scale | Majority-vote accuracy clearly below the deterministic twin | Report it; compare against the twin |
 
-## Decisions needed
+## Decisions
 
-Four choices need agreement before building starts; each has a recommendation.
-
-| Decision | Recommendation | Why |
+| Decision | Choice | Why |
 | --- | --- | --- |
-| What “JEDI-style” means | JEDI’s diffusion dynamics on the pilot pipeline; full JEDI later as a check | One change from the deterministic pilot; no latent-collapse risk |
-| LoopNav frame size | 128×72 at 5 FPS | Keeps the aspect ratio and enough detail to tell views apart |
-| Number of samples | 16 per imagined step | Enough for a stable spread; affordable on Arsh’s GPUs |
-| Target venue | A workshop first, then IROS or NeurIPS 2027 | Gives a first submission while the method matures |
+| What "JEDI-style" means | JEDI's diffusion dynamics as a small denoiser on the pilot predictor | Retrieval unchanged; pixel-scored benchmarks need a decoder |
+| Base for the method | Position-based picker by default; content-only for the sub-question | The method is about uncertainty, not about content-only retrieval |
+| LoopNav frames | 128×72 at 5 FPS, actions kept in order | Keeps the aspect ratio and landmark detail |
+| Number of futures | 16, everywhere | Stable estimates; tuning measured the same way as the verdict |
+| Target venue | NeurIPS 2027 main track | The method plus two benchmarks plus a downstream test is a main-conference story |
+
+## Changes from v1 (29 Dec)
+
+- Denoiser moved from inside the transformer to a small module on its output; training signals separated (decoder on real frames only).
+- 16 futures defined as separate imagined runs; N = 16 also for tuning.
+- Memory Maze early starts (32, 75, 150) added; in-window tiles separated from long-term memory; long-term memory split by coverage of the fetched memories.
+- LoopNav facts corrected (774 GB, 15,360 / 1,920 / 1,920 loops, official ABCA test imagines only C→A); B→C→A imagination added; actions kept in order; full attention unstrided; TURN loops left out.
+- Calibration scores fixed (half-vote smoothing, judge-corrected disagreement, confidently-wrong rate; energy score and spread-matches-error on LoopNav).
+- The coverage-based method candidate removed (it needed simulator visibility); candidates replaced with label-free ones that work with any picker.
+- Downstream: "look only when unsure" and navigation tests added.
+- Method base: position-based picker by default. Venue: NeurIPS 2027 main track.
 
 ## Sources
 
 - [JEDI: Joint Embedding Diffusion World Model for Online Model-Based RL](https://arxiv.org/abs/2605.13013) (Lim et al., 2026)
-- [Toward Memory-Aided World Models: Benchmarking via Spatial Consistency](https://arxiv.org/abs/2505.22976) (LoopNav; Lian et al.)
+- [LoopNav: Benchmarking Spatial Consistency in World Models](https://arxiv.org/abs/2505.22976) (Lian et al.)
 - [LoopNav dataset](https://huggingface.co/datasets/kevinLian/LoopNav)

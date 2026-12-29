@@ -1,97 +1,91 @@
 # Stage 1 build spec: stochastic predictor and uncertainty measurement on Memory Maze
 
-Status: **DRAFT v0** (29 Dec 2026). Written against branch `q1-uncertainty` (from `next-steps` 9b7619e). To be finalised after the audit agent's review of `plans/PLAN_Q1_uncertainty.md` lands; open decisions are marked **D1–D7**. LoopNav is Stage 2 and gets its own spec.
+Status: **v1 (29 Dec 2026)**, after the audit agent's plan review (`reports/carbon_plan_review_q1.md`, 197e39a), approved by the user, pending the audit agent's re-review. Branch `q1-uncertainty`. Master plan: `plans/PLAN_Q1_uncertainty.md` v2. LoopNav is Stage 2 with its own spec.
 
-Scope: a JEDI-style latent diffusion predictor that reuses the pilot's encoder, decoder, retrieval and judge; its deterministic twin; and an N-sample uncertainty evaluation on Memory Maze. Nothing in `pilot/`, `pilot_mm/` or `main` is edited; new code imports from them. The pilot's exact code is frozen on branch `pilot-v1` (e8fd2b0).
+**Hard rules for the builder:**
+- Nothing under `pilot/`, `pilot_mm/` or on `main` / `pilot-v1` is edited. New code goes in `q1/` and `tests_q1/` and imports old code.
+- No training path of any method reads `maze_layout`, ray-cast visibility (`vis`) or oracle picks. They are read only by the oracle variant D (a ceiling) and by evaluation.
+- Every choice not fixed here is a stop-and-ask, not a builder's choice. If a number here turns out not to fit (memory, time, disk), stop and report options.
 
-## 0. Design catch found while reading the code (must be settled first)
-
-All Memory Maze pilot runs used **λ = 0** (selected by the 25 Dec sweep, `reports/REPORT.md`): the predicted latent z-hat was trained only through the image loss (`decoder(z-hat)` vs the next frame) and was **never trained to match the encoder's latent** of the next frame (`pilot_mm/train.py`, `compute_loss`; free-run cosine z-hat vs z: 0.181 for A at 10k, 0.392 for Bh at 50k). A latent diffusion model needs a target latent to denoise towards, which can only be `sg(encoder(x_{t+1}))`. So the stochastic model necessarily adds a latent-space objective that the pilot did not have.
-
-Consequence: comparing the stochastic model against the **existing** pilot checkpoints would mix two changes (stochastic output, and a new latent objective). A fair deterministic-vs-stochastic comparison needs a **new deterministic twin** trained with the same latent objective (regression instead of denoising). Two deterministic references, both recommended (**D1**):
-- **Same-weights mean prediction (free):** the trained denoiser run once from sigma_max with the noise set to zero gives its estimate of the average next latent. Paired with the stochastic samples, same weights, no extra training.
-- **Separately trained twin:** the same network trained by plain regression with the same latent objective. One extra run per variant and seed (Arsh's GPUs).
-The existing λ = 0 pilot checkpoints stay as a third, labelled reference only.
-
-### 0b. Known risk from the pilot: a latent objective hurt images
-In the 25 Dec sweep, latent matching at λ = 0.1 and λ = 1 failed the 5% image filter (validation image MSE 0.00342 and 0.00424 vs 0.00185); only λ = 0.01 passed. The diffusion loss is a latent objective, and EDM's loss weighting puts it on a larger scale than plain MSE, so the weight w must be screened, not guessed (D2).
-
-### 0c. Known risk: Memory Maze free-runs have almost no never-seen tiles
-From starts t0 = 500–900, only 954 of 2.7 million visible tile instances were never seen in real frames before t0 (`reports/REPORT.md`, sweep result). The main test (confident where memory settles the answer, uncertain where it can't) needs that second group. **D8:** add earlier starts (candidate t0 = 25, 50, 100, 200) and other "memory can't settle it" groups (seen long ago, seen only at a far distance or edge of view). Before fixing the starts, count never-seen visible tiles per start on the validation labels (CPU only) and choose starts that give at least 10,000 never-seen tile instances on TUNE.
-
-## 1. New files
+## 1. Model
 
 | Path | Contents |
 | --- | --- |
-| `q1/__init__.py` | Package marker. |
-| `q1/edm.py` | EDM preconditioning (c_skip, c_out, c_in, c_noise with sigma_data = 1, since encoder latents are LayerNorm-ed to unit scale), log-normal noise-level sampling, EDM loss weight, Euler sampler, sigma schedule. |
-| `q1/denoiser.py` | `DenoisingWindowPredictor`: wraps `pilot.models.WindowPredictor` (composition, no edits). Adds one **target token** after the 16-frame window: `Linear(c_in * z_sigma) + sigma_embed(c_noise)`, with the next step's action and pose embedded as in the window tokens. The causal mask lets it attend to the whole window; cross-attention to the same 8 retrieved memories (`select()` unchanged, called once per imagined step from the window, independent of noise). Output at the target token -> `Linear(DM, DZ)` = F; D = c_skip * z_sigma + c_out * F; the x0-estimate passes through `latent_norm` to stay on the encoder's shell. Also `DenoisingFullPredictor` for C (target token appended to the incremental KV pass). |
-| `q1/model.py` | `Q1WorldModel(variant, mode)` mirroring `pilot_mm.models.MMWorldModel`: same `MMEncoder`, `MMDecoder`, `MMTokenEmbed`; `mode = "diff"` (denoiser) or `"det"` (twin: same network, no target token, `LatentHead` regression). |
-| `q1/train.py` | Training loop adapted from `pilot_mm/train.py` (same RECIPE: batch 8 trajectories, 128 teacher-forced targets, 16 four-step rollouts, AdamW 3e-4, warmup 1,000, cosine, bf16, grad clip 1, Bh soft-to-hard schedule, j < s rollout masking). Losses in section 2. Logs collapse stats every eval. |
-| `q1/sample.py` | Free-run sampler: N samples per start, Euler steps per imagined frame, retrieval recomputed per sample from that sample's own imagined history. Fixed per-sample seeds. |
-| `q1/eval_uncertainty.py` | Extends the pilot's free-run evaluation (`pilot_mm/evaluate.py`: same starts 500–900, horizon 100, judge with true pose, same `seen = visible now and age > 0` and never-seen categories, same horizon and age bins). Section 4. |
-| `tests_q1/` | CPU unit tests, section 5. |
+| `q1/edm.py` | EDM preconditioning (c_skip, c_out, c_in, c_noise; sigma_data = 1, since frame codes pass through LayerNorm without affine), log-normal noise sampling, EDM loss weight, Karras schedule (rho = 7), Euler sampler with S_churn = 0. Noise values (P_mean, P_std, sigma_min, sigma_max): read from JEDI (arXiv 2605.13013) Tables 2–3 and record them with page numbers in `q1/README.md`; if a value is not in the paper, use the EDM default and say so. |
+| `q1/denoiser.py` | `EDMDenoiser(dz=256, dc=192, hid=512, n_blocks=4)`: residual MLP with adaptive LayerNorm conditioning on (noise level, context h). Based on the existing `pilot.models.Denoiser` (copied into `q1/`, not edited in place), with EDM preconditioning instead of the cosine schedule. Output = estimate of the clean next code. |
+| `q1/model.py` | `Q1WorldModel(variant, mode)`: the same `MMEncoder`, `MMDecoder` and predictor as `pilot_mm.models.MMWorldModel` (`build_predictor`, unchanged retrieval, `real_upto` masking). `mode="diff"`: `EDMDenoiser` on the context h from `predictor.features` (or `full_pass` / `rollout_step` for C). `mode="det"`: the pilot's `LatentHead` regression on h (the twin). |
+| `q1/train.py` | Adapted from `pilot_mm/train.py`; section 2. |
+| `q1/sample.py` | Section 3. |
+| `q1/eval_uncertainty.py` | Section 4. |
+| `q1/README.md` | Recorded JEDI values, run commands, measured memory and time per run. |
 
-Variants in Stage 1 (as in the plan): A (no memory), E-real, C, Geom, D, Bh. G is not in the plan.
+Variants: A (no memory), E (random; evaluated real-only as E-real), C (full attention), Geom (position-based; default base for the method), D (oracle; ceiling), Bh (content-only; sub-question). Each in `diff` and `det` mode.
 
-## 2. Training objective
+## 2. Training
 
-Per teacher-forced target and per rollout step, with z_next = `sg(encoder(x_{t+1}))`:
+Same recipe as the pilot (`pilot_mm/train.py` RECIPE): batch of 8 whole trajectories, 128 teacher-forced targets and 16 four-step rollouts per trajectory, AdamW 3e-4 (betas 0.9, 0.95, weight decay 0.05), warmup 1,000, cosine to 10%, bf16 autocast, grad clip 1, 50k steps, Bh soft-to-hard schedule, rollout retrieval restricted to real frames before the rollout start (`real_upto = s - 1`), the pilot's per-step batch seeds.
 
-- **Stochastic:** sample sigma ~ log-normal (P_mean, P_std), z_sigma = z_next + sigma * eps. Denoiser output D.
-  - `L_diff` = EDM-weighted MSE(D, z_next).
-  - `L_img` = image MSE(decoder(D), x_{t+1}), the pilot's image term. Both terms are minimised by the posterior mean (in latent and pixel space), so they do not conflict; the image term keeps the encoder and decoder trained as in the pilot.
-  - total = `L_img + w * L_diff`.
-- **Deterministic twin:** z-hat = LatentHead(h); total = `L_img + w * MSE(z-hat, z_next)`, the same weight w.
-- **D2:** w. First log the unweighted size of `L_diff` and `L_img` at initialisation and at 1k steps. Then a pre-registered screen on variant A, seed 0, 10k steps, diffusion mode, w in {0.001, 0.01, 0.1}, reusing the pilot sweep's filters against the λ = 0 pilot A at 10k: no collapse (z std and effective rank at least half), one-step image MSE at most 5% worse. Among passing w, choose by TUNE free-run balanced accuracy (majority vote of N samples); within 1 point, the larger w (more weight on the stochastic objective). The chosen w is fixed for every variant, mode and seed. If no w passes: stop and report, do not widen the grid silently.
-- The twin's regression loss uses the same w. Because EDM weighting changes the scale, also log both modes' weighted latent losses side by side so any scale mismatch is visible.
-- The target z_next has its gradient stopped, as in the pilot's latent matching; JEDI instead trains the encoder through the denoising loss. Kept stopped here because the image loss already trains the encoder and the pilot showed latent objectives can pull images down; noted as a deviation from JEDI.
-- **Rollout feedback (D3):** the latent fed back into the history during training rollouts. JEDI caches the denoiser's x0-estimate from the training pass (one pass, its random sigma). Alternative: a no-grad 3-step sample (matches test time, about 1.5x step cost). Recommend JEDI's choice for fidelity, reported as such.
-- The pilot's 16 four-step rollouts already train on the model's own predictions, which plays the role of JEDI's 50/50 input switch; kept as in the pilot so twins stay comparable.
+**Losses (z = encoder code, LayerNorm without affine):**
+- `L_rec` = image MSE(decoder(z_t), frame_t) on the real frames of all target positions (the same 1,536 frames per step the pilot decoded, but from real codes). Trains encoder and decoder.
+- `L_diff` (diff mode) = EDM-weighted MSE(denoiser(z_next + sigma * eps, sigma, h), sg(z_next)), sigma ~ log-normal, over teacher-forced targets and rollout steps (sum of the two means, as the pilot). Trains predictor and denoiser, and the encoder through the context h.
+- `L_reg` (det mode) = MSE(LatentHead(h), sg(z_next)), same positions.
+- Total = `L_rec + w * L_diff` (or `L_rec + w * L_reg`). No pixel loss on predicted codes.
+- Encoder learning rate = 0.3 × base (JEDI), applied as a separate parameter group in both modes.
+- Note for the record: in Adam, w mainly sets the encoder's balance between reconstruction and the predictive signal (the predictor and denoiser get only one loss).
 
-## 3. Sampling
+**Rollouts:** the 16 four-step rollouts feed back, at each step, the denoiser's one-shot clean estimate from that training pass (diff) or the regression output (det), passed through `latent_norm`, with the gradient stopped between steps (JEDI caches its estimate). This differs from the pilot, which let gradients run through rollout steps; recorded as a deviation.
 
-- Euler, 3 steps per imagined frame (JEDI). Karras schedule with rho = 7.
-- **D4:** sigma_min, sigma_max, P_mean, P_std. JEDI's paper text does not give them; take JEDI's released code values if available, else EDM defaults (P_mean = -1.2, P_std = 1.2, sigma_min = 0.002, sigma_max = 80). Check by eye on a few decoded samples before full runs.
-- Output of each imagined step = the final x0-estimate after `latent_norm`, decoded for the judge and fed back into the history.
+**Weight screen (before any 50k run), pre-registered:**
+1. Log unweighted `L_rec` and `L_diff` at step 0 and 1k.
+2. Variant A, diff mode, seed 0, 10k steps, w in {0.001, 0.01, 0.1}.
+3. Reference: the pilot's λ = 0 A run at 10k (the 25 Dec sweep snapshot). Re-measure on TUNE, frames 501–1000: code spread (mean per-dimension std), effective rank (`collapse_stats`), and judge accuracy on frames decoded from real codes. (The 86.3% in `reports/REPORT.md` was measured on all 500 validation trajectories, which include VERDICT, so it is not reused.) If the snapshot is missing: stop and ask. Reject a w if its code spread or effective rank falls below half of the reference, or its judge accuracy on frames reconstructed from real codes falls more than 2 points below the reference.
+4. Among passing w: highest TUNE free-run balanced accuracy of the majority vote (N = 16, starts as in section 4); within 1 point, the larger w.
+5. The chosen w is used for every variant, both modes, every seed. If no w passes: stop and report; do not widen the grid.
 
-## 4. Uncertainty evaluation (Memory Maze)
+Sample pixel MSE is logged but not used to choose (it rewards blur).
 
-- N = 16 samples per start (**D5**: fixed before runs).
-- Per visible tile per imagined step: p(wall) = share of samples whose judge wall logit > 0 (**D6**: alternative = mean judge probability; recommend the vote share, report both).
-- Categories: seen (visible now and seen in a real frame before the start) vs never seen, by horizon bin; seen also by age bin.
-- Metrics per category: majority-vote raw and balanced accuracy (comparable with the twin), Brier score, log-likelihood (p clipped to [1/(2N), 1 - 1/(2N)]), expected calibration error over 10 bins, reliability table, mean entropy.
-- Two references: true layout, and the judge's reading of the real frame at that step.
-- Splits: TUNE 100 / VERDICT 400 from the frozen validation split; TEST 1,000 reported, never used to choose.
-- Cost: roughly 48x a deterministic free-run (16 samples x 3 passes). On the 8 GB PC: TUNE and a VERDICT subset only; full VERDICT and TEST on Arsh's GPUs.
+## 3. Sampling (imagination)
+
+- N = 16 separate imagined futures per start. Each future keeps its own history (its own previous imagined codes), computes its own context, and for pickers that read the history (Bh, E) fetches its own memories. Retrieval candidates are real frames before the start only.
+- Each imagined step: Euler, 3 steps from sigma_max, independent noise per future, fixed seeds per (trajectory, start, future). The output goes through `latent_norm`, is decoded for the judge, and is appended to that future's history.
+- Side checks (reported, not used to choose): 5 Euler steps; the "average guess" (one step from sigma_max with zero noise; deterministic) from the same diff model.
+- Diagnostic for Bh and E: all 16 futures share the memories fetched by future 1, against each fetching its own. Geom and D fetch from the true pose or the answer key, so their picks are the same for all futures by construction (checked in a test).
+
+## 4. Evaluation (Memory Maze)
+
+- Starts: `T0S_Q1 = (32, 75, 150, 500, 800)`, horizon 100. Also the pilot's (500, 600, 700, 800, 900), reported separately for comparison with the pilot.
+- Per visible tile, per imagined step, using `seen_age_freerun` from the pilot:
+  - **In window:** last real sighting age 1–16.
+  - **Long-term memory:** age > 16, split by coverage share c = fraction of the 16 futures whose fetched real memories (before the start) show the tile: c = 0, 0 < c < 1, c = 1. For A and C (no picks), one unsplit group.
+  - **Never seen:** never visible in a real frame before the start.
+- Before training, count tile instances per category, horizon band and start on the TUNE labels (CPU) and report them. A cell with fewer than 1,000 instances is reported but not used for conclusions.
+- p(wall) = (k + 0.5) / (N + 1), k = futures the judge reads as wall (logit > 0). Also the mean judge probability.
+- Scores per category, horizon band and start: majority-vote raw and balanced accuracy; Brier; log-likelihood; 10-bin calibration error and reliability table; vote entropy; disagreement with judge unsureness removed (entropy of the mean judge probability minus mean entropy of each future's judge probability); confidently-wrong rate (at least 15 of 16 wrong); risk–coverage curve ranked by disagreement.
+- References: true layout; judge on the real frame; tiles the judge reads correctly on the real frame.
+- Splits: TUNE 100 for the weight screen only; VERDICT 400 for all decisions; TEST 1,000 reported, never used to choose.
+- Before running on the PC, measure memory and time on 2 trajectories and write them to `q1/README.md`. Full VERDICT and TEST runs go on Arsh's GPUs.
 
 ## 5. Tests (CPU, before any GPU run)
 
-1. EDM identities: c_skip + c_out reconstruct the input at sigma -> 0; loss weight finite over the sampled sigma range.
-2. Shapes and dtypes for every variant in both modes; bf16 autocast path runs.
-3. Retrieval unchanged: for fixed inputs, `select()` picks are identical to the pilot's `WindowPredictor` for E, D, Geom and Bh (hard phase); `real_upto` masking preserved.
-4. Determinism: fixed seeds give identical samples; different sample seeds give different samples.
-5. The target token cannot see the target latent through any other path (masking check).
-6. Metric functions on synthetic probabilities (perfectly calibrated, overconfident, constant) give the expected values.
-7. No file under `pilot/`, `pilot_mm/` changed (`git diff --stat` check in the test).
-8. A 50-step CPU smoke run per mode on 2 trajectories: losses finite and decreasing, collapse stats non-degenerate.
+1. EDM: preconditioning reproduces the input at small sigma; loss weight finite over the sampled range.
+2. Shapes and dtypes for all 6 variants in both modes, including bf16 and C's `full_pass` / `rollout_step` path.
+3. Retrieval unchanged: for fixed inputs, picks equal the pilot model's picks for E, Geom, D and Bh (hard phase); `real_upto` masking preserved.
+4. Gradient routing: the decoder gets no gradient from `L_diff`; the denoiser and predictor get no gradient from `L_rec`; the target code has no gradient; the encoder group's learning rate is 0.3×.
+5. Futures: same seeds give identical futures; different future seeds give different futures; one future's history never contains another's codes; Geom and D picks identical across futures.
+6. Categories: on 5 TUNE trajectories at the pilot's starts, seen / never-seen counts match the pilot's `freerun_eval` exactly.
+7. Metrics on synthetic inputs (perfectly calibrated, overconfident, constant) give the expected values; no infinite values at k = 0 or 16.
+8. No-label check: the training code path never touches `vis`, `layout` or `oracle` except for variant D.
+9. No file under `pilot/`, `pilot_mm/` changed (`git diff --stat`).
+10. 50-step CPU smoke run per mode on 2 trajectories: losses finite and falling, collapse stats non-degenerate.
 
-## 6. Stage 1 runs (PC, before 6 Jan)
+## 6. Runs on the PC before 6 Jan (in order)
 
-1. Tests pass; never-seen tile counts per start (D8) on CPU.
-2. The D2 screen (A, diffusion mode, w in {0.001, 0.01, 0.1}, 10k steps, seed 0): 3 runs.
-3. A and Bh, both modes, 50k steps, seed 0, with the TUNE-split uncertainty evaluation: the first look at H1–H3.
-4. Everything else (all variants, seeds, VERDICT and TEST evaluation) on Arsh's GPUs.
+1. Tests pass; category counts (section 4); memory and time measured.
+2. Weight screen: 3 runs (A, diff, 10k).
+3. Seed 0, 50k steps, with TUNE and VERDICT evaluation where time allows: A, Geom and Bh, each in diff and det mode (6 runs). Order: A diff, Geom diff, A det, Geom det, Bh diff, Bh det.
+4. Everything else (E, C, D; seeds 1–2; TEST) on Arsh's GPUs.
 
-## 7. Open decisions
+## 7. Recorded deviations from JEDI and from the pilot
 
-| ID | Decision | Recommendation |
-| --- | --- | --- |
-| D1 | Deterministic reference | Both: same-weights mean prediction and a separately trained twin |
-| D2 | Latent objective weight w | Pre-registered screen {0.001, 0.01, 0.1} on A with the pilot's filters |
-| D3 | Latent fed back during training rollouts | JEDI's cached x0-estimate |
-| D4 | Noise schedule values | JEDI code values, else EDM defaults |
-| D5 | Number of samples | 16 |
-| D6 | p(wall) definition | Vote share, mean probability also reported |
-| D7 | "JEDI-style" meaning (from the plan) | JEDI's diffusion dynamics on this pipeline |
-| D8 | Where memory can't settle the answer, on Memory Maze | Add early starts, chosen by never-seen tile counts |
+- From JEDI: 256-number vector code with LayerNorm instead of a 16×8×8 tensor with tanh clamp; MLP denoiser on the predictor's context instead of a small conv U-Net on 4 stacked frames; a decoder trained on real frames; no reward or termination heads.
+- From the pilot: no pixel loss on predicted codes; a latent target; gradient stopped between rollout steps; encoder learning rate 0.3× in both modes.
