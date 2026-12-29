@@ -186,10 +186,10 @@ Dates are a plan and move with results.
 - Memory Maze early starts (32, 75, 150) added; in-window tiles separated from long-term memory; long-term memory split by coverage of the fetched memories.
 - LoopNav facts corrected (774 GB, 15,360 / 1,920 / 1,920 loops, official ABCA test imagines only C→A); B→C→A imagination added; actions kept in order; full attention unstrided; TURN loops left out.
 - Calibration scores fixed (half-vote smoothing, judge-corrected disagreement, confidently-wrong rate; energy score and spread-matches-error on LoopNav).
-- The coverage-based method candidate removed (it needed simulator visibility); candidates replaced with label-free ones that work with any picker.
+- The coverage-based method candidate removed (it needed simulator visibility); replaced with label-free candidates (the H2 fix on the position-based picker, the H3 fix on the content-only picker, which scores memories).
 - PC disk corrected (about 15 GB usable, not the 820 GiB WSL reports): only a 4-village LoopNav pipeline check on the PC; the full set on Arsh's server.
 - Downstream: "look only when unsure" and navigation tests added.
-- Method base: position-based picker by default. Venue: NeurIPS 2027 main track.
+- Method base: position-based picker for H2, content-only picker for H3. Venue: NeurIPS 2027 main track.
 
 ## Sources
 
