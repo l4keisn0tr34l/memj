@@ -364,3 +364,8 @@ META_DIFF_EXACT_MATCH: only name, seed, and args.seed differ:
 239843:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant Bh --seed 2 --steps 50000 --lm 0 --out runs_mm
 239844:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant Bh --seed 2 --steps 50000 --lm 0 --out runs_mm
 ```
+
+## Watchdog: Seeds Complete (2026-12-29 11:01:23 IST / 2026-12-29T05:31:23Z)
+
+- Verified `runs_mm/mm_Bh_s2/train_done.json` and `results/mm_test/mm_Bh_s2.json` exist.
+- All approved seeds (`E:1, Bh:1, E:2, Bh:2`) are complete. Watchdog exiting cleanly.
