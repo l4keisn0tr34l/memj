@@ -1,4 +1,4 @@
-> Copy of the plan doc (https://claude.ai/artifact/DLgZjgYAPVGSd4fDxx966B), exported 29 Dec 2026. The doc is the master copy. **v2 (29 Dec):** folds in the audit agent's review (`reports/carbon_plan_review_q1.md`, commit 197e39a) with the user's approval; pending the audit agent's re-review before it is final. What changed from v1 is listed at the end.
+> Copy of the plan doc (https://claude.ai/artifact/DLgZjgYAPVGSd4fDxx966B), 29 Dec 2026. **v2, final:** folds in the audit agent's review (197e39a) and re-review (4c172a4) with the user's approval. The doc is the master copy; this file adds PC-only details (disk) that the doc leaves out. Build details: `plans/SPEC_stage1_mm_stochastic.md`.
 
 # Execution plan: retrieval and uncertainty in stochastic world models
 
@@ -6,7 +6,7 @@
 
 The paper asks whether retrieval makes a stochastic world model confident in the right places: certain where retrieved history settles the future, and still uncertain where it cannot. It is tested on two benchmarks, Memory Maze and LoopNav (Minecraft), with a JEDI-style latent diffusion predictor.
 
-- **Main question:** does a world model with retrieval become confident only where memory settles the future, and stay calibrated elsewhere? If not, a method that fixes it. The method is built on whichever retrieval works best during imagination, by default the position-based picker; it does not have to be content-only.
+- **Main question:** does a world model with retrieval become confident only where memory settles the future, and stay calibrated elsewhere? If not, a method that fixes it. The method is built on whichever retrieval suits the failure it fixes: the position-based picker for overconfidence on unseen regions, the content-only picker for confident errors from wrong retrieval. It does not have to be content-only.
 - **Sub-question:** what happens to that confidence when a content-only picker fetches the wrong memories during imagination (the collapse seen in the Memory Maze pilot)?
 - **Why two benchmarks:** Memory Maze gives an exact answer key (every wall tile is seen before or not); LoopNav gives realistic 3D revisits in a static Minecraft world, with public data and diffusion baselines.
 - **Starting point:** the deterministic Memory Maze pilot (3 seeds done) supplies the retrieval variants, controls, judge and evaluation code.
@@ -32,7 +32,7 @@ The deterministic predictor's single output is replaced by JEDI-style latent dif
 - A small denoiser on top of that context vector replaces the pilot's single-output head. It works on the 256-number frame code and never re-runs the transformer, so sampling stays cheap and full attention keeps its fast caching.
 - **What trains what:** the decoder learns only to reconstruct real frames from their codes; the predictor and denoiser learn only to denoise the next frame's code (whose own gradient is stopped, as in JEDI); the encoder learns from both, with JEDI's lower learning rate (0.3×) for the denoising signal. No pixel loss reaches the denoiser, so it cannot learn to output a blurred average.
 
-**Taken from JEDI** ([Lim et al., 2026](https://arxiv.org/abs/2605.13013)): EDM preconditioning, noise levels drawn from a log-normal distribution, Euler sampler with 3 steps per imagined frame (5 steps as a side check), no extra sampling noise, and training on the model's own predictions (its one-shot denoised output fed back into the history).
+**Taken from JEDI** ([Lim et al., 2026](https://arxiv.org/abs/2605.13013)): EDM preconditioning, noise levels drawn from a log-normal distribution (JEDI's values, from the DIAMOND library it builds on), Euler sampler with 3 steps per imagined frame (5 steps as a side check), no extra sampling noise, and training on the model's own predictions (its one-shot denoised output fed back into the history).
 
 **Not adopted: full JEDI** (a decoder-free latent). JEDI's latent stays useful thanks to reward and termination heads, which these benchmarks lack, and both benchmarks are scored on pixels.
 
@@ -49,9 +49,9 @@ Six ways of choosing memories, each in a deterministic and a stochastic version,
 | No memory | None; 16-frame window only | Floor | — |
 | Random real | 8 random past real frames | Is any memory enough? | — |
 | Full attention | Attends to every past frame | Strong standard baseline | Fits unstrided at 5 FPS (loops are a few hundred frames) |
-| Position-based | Past views whose camera view overlaps the current one, from position alone (walls ignored) | Retrieval that works during imagination; default base for the method | Overlap from recorded position, yaw and pitch |
+| Position-based | Past views whose camera view overlaps the current one, from position alone (walls ignored) | Retrieval that works during imagination; base for the H2 fix | Overlap from recorded position, yaw and pitch |
 | Oracle | Memory Maze: frames that saw the tiles to be predicted. LoopNav: past frames closest to the true next frame | Ceiling | Uses the future; ceiling only |
-| Content-only picker | Learned, by appearance only | Sub-question (H3) | Same picker as the Memory Maze pilot |
+| Content-only picker | Learned, by appearance only | Sub-question (H3); base for the H3 fix | Same picker as the Memory Maze pilot |
 
 The position-based picker uses the agent's own position (like odometry), which every variant also receives in its tokens; it never uses the maze map or visibility. The oracle uses the answer key on purpose and is a ceiling only. No method uses simulator labels.
 
@@ -99,7 +99,7 @@ Each imagined test is run as 16 separate imagined futures from the same start, e
 - Calibration: whether the size of the spread matches the size of the error (binned; a correlation alone cannot catch spread that is 10 times too small).
 - LoopNav's own metrics, including its headline spatial-consistency score, and FVD, LPIPS and SSIM for context.
 
-**Diagnostic:** for pickers whose choice depends on the imagined frames (content-only, random), a run where all 16 futures share one set of memories, against one where each fetches its own, shows whether shared wrong memories make the futures agree. The position-based picker and the oracle pick the same memories for all futures by construction, so any false agreement there comes from the denoiser.
+**Diagnostic:** for pickers whose choice depends on the imagined frames (content-only, random), a run where all 16 futures share one set of memories, against one where each fetches its own, shows whether shared wrong memories make the futures agree. The content-only picker is also run in the pilot's mode where imagined frames can be fetched as memories, since that was the pilot's observed failure. The position-based picker and the oracle pick the same memories for all futures by construction, so any false agreement there comes from the denoiser.
 
 **What "good" means:** where memory cannot settle the answer, the target is calibration, not maximum uncertainty; some unseen tiles are predictable from maze structure (pillars are always walls).
 
@@ -186,7 +186,7 @@ Dates are a plan and move with results.
 - Memory Maze early starts (32, 75, 150) added; in-window tiles separated from long-term memory; long-term memory split by coverage of the fetched memories.
 - LoopNav facts corrected (774 GB, 15,360 / 1,920 / 1,920 loops, official ABCA test imagines only C→A); B→C→A imagination added; actions kept in order; full attention unstrided; TURN loops left out.
 - Calibration scores fixed (half-vote smoothing, judge-corrected disagreement, confidently-wrong rate; energy score and spread-matches-error on LoopNav).
-- The coverage-based method candidate removed (it needed simulator visibility); replaced with label-free candidates (the H2 fix on the position-based picker, the H3 fix on the content-only picker, which scores memories).
+- The coverage-based method candidate removed (it needed simulator visibility); replaced with label-free candidates.
 - PC disk corrected (about 15 GB usable, not the 820 GiB WSL reports): only a 4-village LoopNav pipeline check on the PC; the full set on Arsh's server.
 - Downstream: "look only when unsure" and navigation tests added.
 - Method base: position-based picker for H2, content-only picker for H3. Venue: NeurIPS 2027 main track.
