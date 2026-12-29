@@ -6,6 +6,7 @@ Status: **v1 (29 Dec 2026)**, after the audit agent's plan review (`reports/carb
 - Nothing under `pilot/`, `pilot_mm/` or on `main` / `pilot-v1` is edited. New code goes in `q1/` and `tests_q1/` and imports old code.
 - No training path of any method reads `maze_layout`, ray-cast visibility (`vis`) or oracle picks. They are read only by the oracle variant D (a ceiling) and by evaluation.
 - Every choice not fixed here is a stop-and-ask, not a builder's choice. If a number here turns out not to fit (memory, time, disk), stop and report options.
+- Disk: the PC has about 15 GB usable on C: (the WSL drive's reported free space is not real). Before each run, estimate its disk use (checkpoints, logs, evaluation outputs) and check free space on C: (`df -h /mnt/c`); if a run would leave less than 5 GB free, stop and ask. Delete nothing without approval.
 
 ## 1. Model
 

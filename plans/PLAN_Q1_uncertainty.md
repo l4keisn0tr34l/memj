@@ -74,7 +74,7 @@ Both benchmarks need imagined stretches where memory can settle the answer and s
 
 - **Frames:** 128×72 at 5 FPS (every 4th frame). The encoder and decoder get one extra stage for the larger frame; the frame code stays 256 numbers.
 - **Actions:** LoopNav takes one action per tick (forward, jump or camera turn). The 4 ticks between kept frames are kept in order, not summed, since turning then stepping differs from stepping then turning.
-- **Data:** the full download is about 774 GB. Archives are streamed (downloaded, reduced, deleted), so the disk holds only the reduced data (about 80 GB for train and validation). A 2-village check of the pipeline and answer key comes first; test villages are reduced only at the end.
+- **Data:** the full download is about 774 GB. Archives are streamed (downloaded, reduced, deleted), so a disk holds only the reduced data (estimated at about 80 GB for train and validation). The PC has only about 15 GB usable, so on the PC there is only a pipeline check: 2 training and 2 validation villages, one archive (about 3 GB) at a time. The full training and validation sets are downloaded and reduced on Arsh's server; test villages only at the end.
 - **Answer key check:** the overlap test ignores walls and buildings, so it is checked by eye on a sample of loops and reported at more than one threshold.
 - **Context only:** LoopNav's published DIAMOND baseline predicts at 64×36 and upsamples to 320×180, so its numbers are cited, not compared directly. Long ABCA loops (range 50) leave the village into open grass, which the LoopNav paper notes inflates scores; these are flagged.
 
@@ -146,7 +146,8 @@ Building happens on the PC until GPU access on 6 January; full runs happen on Ar
 | --- | --- | --- |
 | Pilot seeds 1–2 done | 29 Dec | PC (done) |
 | Build stochastic model | 30 Dec – 2 Jan | PC |
-| LoopNav download, reduction and answer key | 30 Dec – 5 Jan | PC |
+| LoopNav pipeline and answer-key check (4 villages) | 30 Dec – 5 Jan | PC |
+| LoopNav full download and reduction | 6 – 9 Jan | Arsh's server |
 | Memory Maze first runs (seed 0: no memory, position-based, content-only) | 2 – 5 Jan | PC |
 | GPU access | 6 Jan | — |
 | Memory Maze, all variants | 6 – 12 Jan | Arsh's GPUs |
@@ -162,7 +163,8 @@ Dates are a plan and move with results.
 | --- | --- | --- |
 | Current retrieval is already well calibrated (H2 and H3 false) | Seed-0 calibration on never-seen tiles matches no-memory | Re-scope the method phase before spending GPU time |
 | Frame codes collapse without the pilot's image loss on predictions | Code spread or effective rank falls in the screen | Stop and report options; nothing is changed silently |
-| LoopNav setup takes longer than planned | Download or reduction behind schedule | Memory Maze results go first; LoopNav joins when ready |
+| LoopNav setup takes longer than planned | Download or reduction on Arsh's server behind schedule | Memory Maze results go first; LoopNav joins when ready |
+| PC disk runs out (about 15 GB usable; the WSL disk does not give space back to Windows) | Free space on C: below 5 GB | Stop new writes and ask; nothing is deleted without approval |
 | LoopNav answer key is noisy (overlap ignores walls) | Visual check disagrees on many frames | Tighten thresholds; report more than one |
 | Judge errors distort Memory Maze calibration | Large gap between the scorings | Lead with judge-referenced scores; report all |
 | Stochastic model is weak at this scale | Majority-vote accuracy clearly below the deterministic twin | Report it; compare against the twin |
@@ -185,6 +187,7 @@ Dates are a plan and move with results.
 - LoopNav facts corrected (774 GB, 15,360 / 1,920 / 1,920 loops, official ABCA test imagines only C→A); B→C→A imagination added; actions kept in order; full attention unstrided; TURN loops left out.
 - Calibration scores fixed (half-vote smoothing, judge-corrected disagreement, confidently-wrong rate; energy score and spread-matches-error on LoopNav).
 - The coverage-based method candidate removed (it needed simulator visibility); candidates replaced with label-free ones that work with any picker.
+- PC disk corrected (about 15 GB usable, not the 820 GiB WSL reports): only a 4-village LoopNav pipeline check on the PC; the full set on Arsh's server.
 - Downstream: "look only when unsure" and navigation tests added.
 - Method base: position-based picker by default. Venue: NeurIPS 2027 main track.
 
