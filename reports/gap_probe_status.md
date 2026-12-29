@@ -326,3 +326,22 @@ META_DIFF_EXACT_MATCH: only name, seed, and args.seed differ:
 239843:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant Bh --seed 2 --steps 50000 --lm 0 --out runs_mm
 239844:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant Bh --seed 2 --steps 50000 --lm 0 --out runs_mm
 ```
+
+## Watchdog Heartbeat (ACTIVE) (2026-12-29 08:05:48 IST / 2026-12-29T02:35:48Z)
+
+- Action: `HEALTHY`
+- `gap_probe_alive=0`, `pipe_run=1`, `seeds_done=0`, `OVERNIGHT_HALT=0`
+- Relaunches used: `0/2`
+- Active procs:
+```
+229985:bash -c 
+      set -euo pipefail
+      cd /home/aarnav/attjep
+      mkdir -p logs/runs_mm results/mm_test results/mm_mapprobe results/mm_pic
+230004:.venv/bin/python -m pilot_mm.queue --jobs E:1,Bh:1,E:2,Bh:2 --max_seed 0 --allow_e_bh_seeds_1_2 --lm 0 --steps 50000 --parallel 1 --out runs
+239803:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant Bh --seed 2 --steps 50000 --lm 0 --out runs_mm
+239841:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant Bh --seed 2 --steps 50000 --lm 0 --out runs_mm
+239842:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant Bh --seed 2 --steps 50000 --lm 0 --out runs_mm
+239843:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant Bh --seed 2 --steps 50000 --lm 0 --out runs_mm
+239844:/home/aarnav/attjep/.venv/bin/python -m pilot_mm.train --variant Bh --seed 2 --steps 50000 --lm 0 --out runs_mm
+```
