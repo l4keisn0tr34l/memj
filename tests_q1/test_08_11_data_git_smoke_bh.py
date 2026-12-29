@@ -102,12 +102,12 @@ def test_08_no_simulator_labels_during_training_all_variants(monkeypatch):
 # ------------------------------------------------------------------ Test 9: Zero edits to pilot/ and pilot_mm/
 def test_09_zero_edits_to_pilot_and_pilot_mm():
     repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    diff_origin = subprocess.check_output(
-        ["git", "diff", "--stat", "origin/q1-uncertainty", "--", "pilot/", "pilot_mm/"],
+    diff_base = subprocess.check_output(
+        ["git", "diff", "--stat", "fd13a31", "--", "pilot/", "pilot_mm/"],
         cwd=repo_root,
         text=True,
     ).strip()
-    assert diff_origin == "", f"Edits vs origin/q1-uncertainty in pilot/ or pilot_mm/:\n{diff_origin}"
+    assert diff_base == "", f"Edits vs pre-Q1 base fd13a31 in pilot/ or pilot_mm/:\n{diff_base}"
 
     diff_wt = subprocess.check_output(
         ["git", "diff", "--stat", "--", "pilot/", "pilot_mm/"],

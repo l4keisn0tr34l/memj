@@ -62,7 +62,7 @@ def _collect_rollout(model, img, act, pose, traj_ids, t0s, horizon=6, n_futures=
 
 
 # ------------------------------------------------------------------ Test 5: Futures & bs_traj invariance
-@pytest.mark.parametrize("variant", ("E", "Bh"))
+@pytest.mark.parametrize("variant", ("E", "Bh", "C"))
 def test_05_bs_traj_invariance_and_future_isolation(variant):
     torch.manual_seed(30)
     model = Q1WorldModel(variant=variant, mode="diff", W=16, k=8)
@@ -78,10 +78,11 @@ def test_05_bs_traj_invariance_and_future_isolation(variant):
     out_b1_0 = _collect_rollout(model, img[0:1], act[0:1], pose[0:1], traj_ids=[10], t0s=t0s, horizon=horizon, n_futures=n_futures, base_seed=5)
     out_b1_1 = _collect_rollout(model, img[1:2], act[1:2], pose[1:2], traj_ids=[27], t0s=t0s, horizon=horizon, n_futures=n_futures, base_seed=5)
 
-    assert torch.equal(out_b2["sel"][:, 0], out_b1_0["sel"][:, 0])
-    assert torch.equal(out_b2["sel"][:, 1], out_b1_1["sel"][:, 0])
-    assert torch.equal(out_b2["selv"][:, 0], out_b1_0["selv"][:, 0])
-    assert torch.equal(out_b2["selv"][:, 1], out_b1_1["selv"][:, 0])
+    if variant != "C":
+        assert torch.equal(out_b2["sel"][:, 0], out_b1_0["sel"][:, 0])
+        assert torch.equal(out_b2["sel"][:, 1], out_b1_1["sel"][:, 0])
+        assert torch.equal(out_b2["selv"][:, 0], out_b1_0["selv"][:, 0])
+        assert torch.equal(out_b2["selv"][:, 1], out_b1_1["selv"][:, 0])
     assert torch.allclose(out_b2["z"][:, 0], out_b1_0["z"][:, 0], atol=1e-5)
     assert torch.allclose(out_b2["z"][:, 1], out_b1_1["z"][:, 0], atol=1e-5)
     assert torch.allclose(out_b2["frames"][:, 0], out_b1_0["frames"][:, 0], atol=1e-5)
@@ -92,8 +93,16 @@ def test_05_bs_traj_invariance_and_future_isolation(variant):
 
     # Future isolation: future 0 when run with n_futures=1 matches future 0 when run with n_futures=4
     out_n1 = _collect_rollout(model, img[0:1], act[0:1], pose[0:1], traj_ids=[10], t0s=t0s, horizon=horizon, n_futures=1, base_seed=5)
-    assert torch.equal(out_b1_0["sel"][:, 0, 0], out_n1["sel"][:, 0, 0])
+    if variant != "C":
+        assert torch.equal(out_b1_0["sel"][:, 0, 0], out_n1["sel"][:, 0, 0])
     assert torch.allclose(out_b1_0["z"][:, 0, 0], out_n1["z"][:, 0, 0], atol=1e-5)
+
+    # For C (FullPredictor incremental KV cache): scrambling future real frames >= t0 must NOT leak into context
+    if variant == "C":
+        img_scram = img[0:1].clone()
+        img_scram[:, t0s[0] :] = 255 - img_scram[:, t0s[0] :]
+        out_scram = _collect_rollout(model, img_scram, act[0:1], pose[0:1], traj_ids=[10], t0s=t0s, horizon=horizon, n_futures=n_futures, base_seed=5)
+        assert torch.equal(out_b1_0["z"], out_scram["z"])
 
 
 def test_05_E_batched_force_sel_matches_row_by_row_select_including_few_candidates():

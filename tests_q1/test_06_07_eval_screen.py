@@ -203,6 +203,65 @@ def test_07_probabilistic_metrics_analytical_and_edge_cases():
     assert all(math.isclose(e, 0.5, rel_tol=1e-9) for e in rc_const["raw_err"])
     assert math.isclose(rc_const["aurc"], 0.5, rel_tol=1e-9)
 
+    # 5. ProbabilisticCell binned risk-coverage (BALD & vote_entropy) and merge() associativity
+    rng_m = np.random.default_rng(707)
+    n_tiles = 600
+    # Mix sharp-agreement and sharp-disagreement logits so both BALD and vote_entropy span [0, ln 2]
+    logits_m = torch.from_numpy(rng_m.normal(loc=0.0, scale=2.5, size=(n_tiles, N)).astype(np.float32))
+    # Force some exact bald == 0 ties
+    logits_m[:40] = 0.0
+    sm = summarize_future_logits(logits_m)
+    y_m = rng_m.random(n_tiles) < sm["p_judge"].numpy()
+
+    cell_full = ProbabilisticCell(n_futures=N)
+    cell_full.update(
+        sm["k"].numpy(), sm["p_vote"].numpy(), sm["p_judge"].numpy(),
+        sm["yhat"].numpy(), sm["vote_entropy"].numpy(), sm["bald"].numpy(), y_m,
+    )
+    ff = cell_full.finalize()
+
+    # Exact merge associativity: splitting into two cells and merging equals single-cell update
+    split = 237
+    cell_a = ProbabilisticCell(n_futures=N)
+    cell_b = ProbabilisticCell(n_futures=N)
+    cell_a.update(
+        sm["k"].numpy()[:split], sm["p_vote"].numpy()[:split], sm["p_judge"].numpy()[:split],
+        sm["yhat"].numpy()[:split], sm["vote_entropy"].numpy()[:split], sm["bald"].numpy()[:split], y_m[:split],
+    )
+    cell_b.update(
+        sm["k"].numpy()[split:], sm["p_vote"].numpy()[split:], sm["p_judge"].numpy()[split:],
+        sm["yhat"].numpy()[split:], sm["vote_entropy"].numpy()[split:], sm["bald"].numpy()[split:], y_m[split:],
+    )
+    cell_a.merge(cell_b)
+    fm = cell_a.finalize()
+    for key in (
+        "n", "tp", "tn", "fp", "fn", "raw_acc", "bal_acc", "brier_vote", "brier_judge",
+        "ll_vote", "ll_judge", "ece_vote", "ece_judge", "vote_entropy", "bald",
+        "confidently_wrong_uncond", "confidently_wrong_cond",
+    ):
+        assert math.isclose(ff[key], fm[key], rel_tol=1e-12, abs_tol=1e-12), f"merge mismatch on {key}"
+    assert ff["risk_coverage_vote_entropy"] == fm["risk_coverage_vote_entropy"]
+    assert ff["risk_coverage_bald"] == fm["risk_coverage_bald"]
+
+    # Shuffled order gives identical ProbabilisticCell binned risk-coverage curves
+    perm_m = rng_m.permutation(n_tiles)
+    cell_shuf = ProbabilisticCell(n_futures=N)
+    cell_shuf.update(
+        sm["k"].numpy()[perm_m], sm["p_vote"].numpy()[perm_m], sm["p_judge"].numpy()[perm_m],
+        sm["yhat"].numpy()[perm_m], sm["vote_entropy"].numpy()[perm_m], sm["bald"].numpy()[perm_m], y_m[perm_m],
+    )
+    fs = cell_shuf.finalize()
+    assert fs["risk_coverage_vote_entropy"] == ff["risk_coverage_vote_entropy"]
+    assert fs["risk_coverage_bald"] == ff["risk_coverage_bald"]
+
+    # Parity between ProbabilisticCell binned RC and unbinned risk_coverage_exact
+    rc_ve_exact = risk_coverage_exact(sm["vote_entropy"].numpy(), sm["yhat"].numpy(), y_m)
+    rc_bd_exact = risk_coverage_exact(sm["bald"].numpy(), sm["yhat"].numpy(), y_m)
+    assert math.isclose(ff["risk_coverage_vote_entropy"]["aurc"], rc_ve_exact["aurc"], rel_tol=1e-12, abs_tol=1e-12)
+    for a, b in zip(ff["risk_coverage_vote_entropy"]["raw_err"], rc_ve_exact["raw_err"]):
+        assert math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+    assert abs(ff["risk_coverage_bald"]["aurc"] - rc_bd_exact["aurc"]) < 1e-4
+
 
 def test_07_weight_screen_decision_rules():
     ref = {"spread_2048": 0.60, "eff_rank_2048": 100.0, "realz_judge_acc": 0.86}

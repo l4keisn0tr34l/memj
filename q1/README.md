@@ -56,17 +56,23 @@ export MM_DATA=/home/aarnav/attjep/data_mm/9x9
 # 1. CPU test suite (all 12 spec tests, incl. Test 12b)
 $PY -m pytest -v tests_q1
 
-# 2. Training (weight screen: 10k steps on A diff, w in {0.001, 0.01, 0.1}; full runs: 50k steps)
-$PY -m q1.train --variant A --mode diff --seed 0 --steps 10000 --w 0.01 --out runs_q1_screen
+# 2. Weight screen: three 10k screen runs on the 50k LR schedule (stopped & snapshotted at 10,000)
+for W in 0.001 0.01 0.1; do
+  $PY -m q1.train --variant A --mode diff --seed 0 \
+    --steps 50000 --stop_at 10000 --snap_at 10000 --w "$W" --out runs_q1
+done
 
-# 3. Pre-registered weight-screen evaluation & decision on TUNE-100
+# 3. Pre-registered weight-screen evaluation & decision on TUNE-100 (scores ckpt_step10000.pt)
 $PY -m q1.screen \
   --ref_ckpt /home/aarnav/attjep/runs_mm_sweep/lam0/mm_A_s0/ckpt_step10000.pt \
   --judge /home/aarnav/attjep/runs_mm/judge_plateau/judge.pt \
-  --cand 0.001=runs_q1_screen/q1_A_diff_w0p001_s0/ckpt_final.pt \
-         0.01=runs_q1_screen/q1_A_diff_w0p01_s0/ckpt_final.pt \
-         0.1=runs_q1_screen/q1_A_diff_w0p1_s0/ckpt_final.pt \
+  --cand 0.001=runs_q1/q1_A_diff_w0p001_s0/ckpt_step10000.pt \
+         0.01=runs_q1/q1_A_diff_w0p01_s0/ckpt_step10000.pt \
+         0.1=runs_q1/q1_A_diff_w0p1_s0/ckpt_step10000.pt \
   --out results_q1/screen_decision.json
+
+# 3b. Isolate the two unchosen screen runs (0-byte mv into runs_q1_screen/) and resume chosen_w to 50k
+#     (or run the full guarded PC chain via: bash q1/run_stage1_pc.sh)
 
 # 4. Uncertainty evaluation (primary T0S_Q1, real-only, N=16, 3 Euler steps, <= 160 concurrent futures)
 $PY -m q1.eval_uncertainty \
