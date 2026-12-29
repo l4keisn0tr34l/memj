@@ -68,13 +68,13 @@ Both benchmarks need imagined stretches where memory can settle the answer and s
 | Memory cannot | Tiles never seen before the start | Views with no overlap, mainly the B→C stretch |
 | Read by | The pilot's frozen pixel judge (91.0% on real frames) | Image metrics on the frame; no tile judge |
 
-**Why the early starts:** from starts at steps 500–900, almost every visible tile has already been seen (0.06% never seen; 0% at step 900), so "uncertain where memory cannot help" would have nothing to test. From step 32, 41% of visible tiles are never seen; from step 150, about 5%. The pilot's starts (500–900) are also reported, for comparison with the pilot.
+**Why the early starts:** from starts at steps 500–900, almost every visible tile has already been seen (under 0.1% never seen; 0% at step 800 on the tuning episodes), so "uncertain where memory cannot help" would have nothing to test. From step 32, about 41% of visible tiles are never seen; from step 150, about 5%. Results are pooled over the 5 starts, since some single starts have too few never-seen tiles. The pilot's starts (500–900) are also reported, for comparison with the pilot.
 
 **LoopNav preprocessing:**
 
 - **Frames:** 128×72 at 5 FPS (every 4th frame). The encoder and decoder get one extra stage for the larger frame; the frame code stays 256 numbers.
 - **Actions:** LoopNav takes one action per tick (forward, jump or camera turn). The 4 ticks between kept frames are kept in order, not summed, since turning then stepping differs from stepping then turning.
-- **Data:** the full download is about 774 GB. Archives are streamed (downloaded, reduced, deleted), so a disk holds only the reduced data (estimated at about 80 GB for train and validation). The PC has only about 15 GB usable, so on the PC there is only a pipeline check: 2 training and 2 validation villages, one archive (about 3 GB) at a time. The full training and validation sets are downloaded and reduced on Arsh's server; test villages only at the end.
+- **Data:** the full download is about 774 GB. Archives are streamed (downloaded, reduced, deleted), so a disk holds only the reduced data (estimated at about 80 GB for train and validation). The PC has only about 15 GB usable, so on the PC there is only a pipeline check: 2 training and 2 validation villages, one archive (2–5 GB) at a time, downloaded to a Windows temporary folder and read without unpacking, so the WSL disk (which never gives space back) grows only by the reduced output (about 1–3 GB). Measured estimate: peak about 6–8 GB on C:. The full training and validation sets are downloaded and reduced on Arsh's server; test villages only at the end.
 - **Answer key check:** the overlap test ignores walls and buildings, so it is checked by eye on a sample of loops and reported at more than one threshold.
 - **Context only:** LoopNav's published DIAMOND baseline predicts at 64×36 and upsamples to 320×180, so its numbers are cited, not compared directly. Long ABCA loops (range 50) leave the village into open grass, which the LoopNav paper notes inflates scores; these are flagged.
 
@@ -107,7 +107,7 @@ Deterministic models have no spread, so they enter the accuracy comparisons only
 
 ## Method phase
 
-The method is chosen after the first measurement shows which failure is real. All candidates use no simulator labels and work with any picker.
+The method is chosen after the first measurement shows which failure is real. No candidate uses simulator labels. The H2 candidate works with the position-based and content-only pickers; the H3 candidate needs a picker that scores memories, so it is built on the content-only picker.
 
 | If the measurement shows | Candidate methods |
 | --- | --- |
@@ -174,7 +174,7 @@ Dates are a plan and move with results.
 | Decision | Choice | Why |
 | --- | --- | --- |
 | What "JEDI-style" means | JEDI's diffusion dynamics as a small denoiser on the pilot predictor | Retrieval unchanged; pixel-scored benchmarks need a decoder |
-| Base for the method | Position-based picker by default; content-only for the sub-question | The method is about uncertainty, not about content-only retrieval |
+| Base for the method | Position-based picker for H2; content-only picker for H3 (its fix needs a scoring picker) | The method is about uncertainty, not about content-only retrieval |
 | LoopNav frames | 128×72 at 5 FPS, actions kept in order | Keeps the aspect ratio and landmark detail |
 | Number of futures | 16, everywhere | Stable estimates; tuning measured the same way as the verdict |
 | Target venue | NeurIPS 2027 main track | The method plus two benchmarks plus a downstream test is a main-conference story |
