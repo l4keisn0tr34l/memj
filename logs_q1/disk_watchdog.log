@@ -497,3 +497,23 @@
 [2026-12-30T09:59:50Z] OK: /mnt/c free=26.9200 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
 [2026-12-30T10:00:56Z] OK: /mnt/c free=26.8883 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
 [2026-12-30T10:02:02Z] OK: /mnt/c free=26.8570 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:03:08Z] OK: /mnt/c free=26.8258 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:04:14Z] OK: /mnt/c free=26.7945 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:05:19Z] OK: /mnt/c free=26.7549 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:06:25Z] OK: /mnt/c free=26.7549 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:07:28Z] OK: /mnt/c free=26.7236 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:08:34Z] OK: /mnt/c free=26.6923 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:09:40Z] OK: /mnt/c free=26.6923 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:10:46Z] OK: /mnt/c free=26.6910 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:11:52Z] OK: /mnt/c free=26.6597 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:12:58Z] OK: /mnt/c free=26.6597 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:14:04Z] OK: /mnt/c free=30.6245 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:15:07Z] OK: /mnt/c free=30.6245 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:16:13Z] OK: /mnt/c free=30.6242 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:17:19Z] OK: /mnt/c free=30.6242 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:18:24Z] OK: /mnt/c free=30.6241 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:19:30Z] OK: /mnt/c free=30.6241 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:20:36Z] OK: /mnt/c free=30.6049 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:21:42Z] OK: /mnt/c free=30.5735 GiB (>= 25.0 GiB), chain_pid=1066, pgid=1066
+[2026-12-30T10:29:27Z] Watchdog started (watchdog_pid=787, chain_pid=604, pgid=604, min_free_gib=25.0, interval=60s)
+[2026-12-30T10:29:27Z] OK: /mnt/c free=30.4194 GiB (>= 25.0 GiB), chain_pid=604, pgid=604

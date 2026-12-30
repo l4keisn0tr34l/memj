@@ -110,3 +110,30 @@ C:\             806G  777G   30G  97% /mnt/c
 [2026-12-30T09:02:12Z] GPU idle check before train 50k q1_Geom_diff_w0p01_s0:
 [2026-12-30T09:02:12Z] GPU compute apps: none; free VRAM: 7168 MiB
 [2026-12-30T09:02:12Z] START 50k training q1_Geom_diff_w0p01_s0 (variant=Geom, mode=diff, w=0.01)
+[2026-12-30T10:28:15Z] === Stage 1 PC chain started (PID 604) ===
+[2026-12-30T10:28:15Z] Verifying SHA-256 checksums of frozen scoring files against q1/README.md...
+q1/edm.py: OK
+q1/sample.py: OK
+q1/eval_uncertainty.py: OK
+q1/screen.py: OK
+[2026-12-30T10:28:15Z] SKIP screen run q1_A_diff_w0p001_s0 (already stopped/completed or decision already exists)
+Finite-loss check PASSED for screen q1_A_diff_w0p001_s0 (100 logged train entries).
+[2026-12-30T10:28:15Z] SKIP screen run q1_A_diff_w0p01_s0 (already stopped/completed or decision already exists)
+Finite-loss check PASSED for screen q1_A_diff_w0p01_s0 (501 logged train entries).
+[2026-12-30T10:28:15Z] SKIP screen run q1_A_diff_w0p1_s0 (already stopped/completed or decision already exists)
+Finite-loss check PASSED for screen q1_A_diff_w0p1_s0 (100 logged train entries).
+[2026-12-30T10:28:15Z] SKIP q1.screen (results_q1/screen_decision.json already exists)
+[2026-12-30T10:28:15Z] Weight screen SELECTED w=0.01 (tag=0p01, dir=runs_q1/q1_A_diff_w0p01_s0).
+[2026-12-30T10:28:15Z] SKIP move runs_q1/q1_A_diff_w0p001_s0 (already isolated at runs_q1_screen/q1_A_diff_w0p001_s0)
+[2026-12-30T10:28:15Z] SKIP move runs_q1/q1_A_diff_w0p1_s0 (already isolated at runs_q1_screen/q1_A_diff_w0p1_s0)
+[2026-12-30T10:28:15Z] SKIP 50k training q1_A_diff_w0p01_s0 (runs_q1/q1_A_diff_w0p01_s0/train_done.json exists)
+Finite-loss check PASSED for train 50k q1_A_diff_w0p01_s0 (501 logged train entries).
+[2026-12-30T10:28:15Z] SKIP eval results_q1/q1_A_diff_w0p01_s0_tune_q1.json (already exists)
+[2026-12-30T10:28:15Z] SKIP eval results_q1/q1_A_diff_w0p01_s0_verdict_q1.json (already exists)
+[2026-12-30T10:28:15Z] SKIP eval results_q1/q1_A_diff_w0p01_s0_verdict_pilot.json (already exists)
+[2026-12-30T10:28:15Z] Disk check before train 50k q1_Geom_diff_w0p01_s0 (estimated need: 0.45 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  776G   31G  97% /mnt/c
+[2026-12-30T10:28:15Z] GPU idle check before train 50k q1_Geom_diff_w0p01_s0:
+[2026-12-30T10:28:15Z] GPU compute apps: none; free VRAM: 7297 MiB
+[2026-12-30T10:28:15Z] START 50k training q1_Geom_diff_w0p01_s0 (variant=Geom, mode=diff, w=0.01)
