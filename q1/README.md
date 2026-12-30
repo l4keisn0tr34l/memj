@@ -179,3 +179,12 @@ Measured exact serialized sizes in `/tmp` (deleted immediately after measuring):
   - `q1/screen.py`: `9559c02f4f15b2c38063ae74c0f1f2f19c4d888958752e2030fdbb15b0df942f`
 
 > Frozen before any stochastic training or evaluation result exists. Covers `q1/edm.py`, `q1/sample.py`, `q1/eval_uncertainty.py`, and `q1/screen.py`. Any later change to any of these files requires a written reason recorded in `q1/README.md`, explicit user approval before running, and re-running every evaluation or screen decision already completed.
+
+---
+
+## Power-Loss Recovery Rule (Part 1 → Gate → Part 2)
+
+After any future power loss or unexpected shutdown during the PC Stage 1 chain:
+
+- **If `logs_q1/stage1_gate.log` shows the gate has already acted** (i.e., `GATE TRIGGERED` / handoff to Part 2 occurred): relaunch **only** `q1/run_stage1_pc_part2.sh` plus `q1/disk_watchdog.sh` targeting Part 2's PID — **never** relaunch `q1/run_stage1_pc.sh`.
+- **If `logs_q1/stage1_gate.log` has not acted yet:** launch `q1/stage1_gate.sh` first, confirm it is running, and only then relaunch `q1/run_stage1_pc.sh` and `q1/disk_watchdog.sh`.
