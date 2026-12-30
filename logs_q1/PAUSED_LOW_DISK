@@ -1,0 +1,8 @@
+timestamp_utc=2026-12-30T17:00:08Z
+free_gib=24.9963
+threshold_gib=25.0
+chain_pid=604
+pgid=604
+note=Paused via SIGSTOP due to low disk on /mnt/c. Never resumed automatically; nothing deleted.
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  781G   25G  97% /mnt/c
