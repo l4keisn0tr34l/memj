@@ -137,3 +137,32 @@ C:\             806G  776G   31G  97% /mnt/c
 [2026-12-30T10:28:15Z] GPU idle check before train 50k q1_Geom_diff_w0p01_s0:
 [2026-12-30T10:28:15Z] GPU compute apps: none; free VRAM: 7297 MiB
 [2026-12-30T10:28:15Z] START 50k training q1_Geom_diff_w0p01_s0 (variant=Geom, mode=diff, w=0.01)
+[2026-12-30T14:16:43Z] DONE 50k training q1_Geom_diff_w0p01_s0
+Finite-loss check PASSED for train 50k q1_Geom_diff_w0p01_s0 (501 logged train entries).
+[2026-12-30T14:16:43Z] Disk check before eval q1_Geom_diff_w0p01_s0 tune q1 (estimated need: 0.05 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  780G   27G  97% /mnt/c
+[2026-12-30T14:16:43Z] GPU idle check before eval q1_Geom_diff_w0p01_s0 tune q1:
+[2026-12-30T14:16:43Z] GPU compute apps: none; free VRAM: 7244 MiB
+[2026-12-30T14:16:43Z] START eval q1_Geom_diff_w0p01_s0: split=tune, starts=q1 -> results_q1/q1_Geom_diff_w0p01_s0_tune_q1.json
+[2026-12-30T14:22:32Z] DONE eval results_q1/q1_Geom_diff_w0p01_s0_tune_q1.json
+[2026-12-30T14:22:32Z] Disk check before eval q1_Geom_diff_w0p01_s0 verdict q1 (estimated need: 0.05 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  780G   27G  97% /mnt/c
+[2026-12-30T14:22:32Z] GPU idle check before eval q1_Geom_diff_w0p01_s0 verdict q1:
+[2026-12-30T14:22:33Z] GPU compute apps: none; free VRAM: 7244 MiB
+[2026-12-30T14:22:33Z] START eval q1_Geom_diff_w0p01_s0: split=verdict, starts=q1 -> results_q1/q1_Geom_diff_w0p01_s0_verdict_q1.json
+[2026-12-30T14:46:35Z] DONE eval results_q1/q1_Geom_diff_w0p01_s0_verdict_q1.json
+[2026-12-30T14:46:35Z] Disk check before eval q1_Geom_diff_w0p01_s0 verdict pilot (estimated need: 0.05 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  780G   26G  97% /mnt/c
+[2026-12-30T14:46:36Z] GPU idle check before eval q1_Geom_diff_w0p01_s0 verdict pilot:
+[2026-12-30T14:46:36Z] GPU compute apps: none; free VRAM: 7244 MiB
+[2026-12-30T14:46:36Z] START eval q1_Geom_diff_w0p01_s0: split=verdict, starts=pilot -> results_q1/q1_Geom_diff_w0p01_s0_verdict_pilot.json
+[2026-12-30T15:13:05Z] DONE eval results_q1/q1_Geom_diff_w0p01_s0_verdict_pilot.json
+[2026-12-30T15:13:05Z] Disk check before train 50k q1_A_det_w0p01_s0 (estimated need: 0.25 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  780G   26G  97% /mnt/c
+[2026-12-30T15:13:05Z] GPU idle check before train 50k q1_A_det_w0p01_s0:
+[2026-12-30T15:13:06Z] GPU compute apps: none; free VRAM: 7244 MiB
+[2026-12-30T15:13:06Z] START 50k training q1_A_det_w0p01_s0 (variant=A, mode=det, w=0.01)
