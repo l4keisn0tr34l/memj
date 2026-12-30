@@ -903,3 +903,5 @@
 [2026-12-30T16:59:05Z] OK: /mnt/c free=25.0276 GiB (>= 25.0 GiB), chain_pid=604, pgid=604
 [2026-12-30T17:00:08Z] LOW DISK TRIGGERED: /mnt/c free=24.9963 GiB < 25.0 GiB! Sending SIGSTOP to PGID 604 (chain PID 604).
 [2026-12-30T17:00:08Z] Wrote logs_q1/PAUSED_LOW_DISK and left chain paused. Exiting with code 42 to trigger immediate notification.
+[2026-12-30T17:27:13Z] Watchdog started (watchdog_pid=10213, chain_pid=604, pgid=604, min_free_gib=25.0, interval=60s)
+[2026-12-30T17:27:13Z] OK: /mnt/c free=31.7719 GiB (>= 25.0 GiB), chain_pid=604, pgid=604
