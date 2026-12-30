@@ -1,0 +1,58 @@
+[2026-12-29T21:55:09Z] === Stage 1 PC chain started (PID 257385) ===
+[2026-12-29T21:55:09Z] Verifying SHA-256 checksums of frozen scoring files against q1/README.md...
+q1/edm.py: OK
+q1/sample.py: OK
+q1/eval_uncertainty.py: OK
+q1/screen.py: OK
+[2026-12-29T21:55:09Z] Disk check before screen 10k q1_A_diff_w0p001_s0 (estimated need: 0.50 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  765G   42G  95% /mnt/c
+[2026-12-29T21:55:09Z] GPU idle check before screen 10k q1_A_diff_w0p001_s0:
+[2026-12-29T21:55:09Z] GPU compute apps: none; free VRAM: 7292 MiB
+[2026-12-29T21:55:09Z] START screen 10k run q1_A_diff_w0p001_s0 (w=0.001, --steps 50000 --stop_at 10000 --snap_at 10000)
+[2026-12-29T21:56:47Z] === Stage 1 PC chain started (PID 257676) ===
+[2026-12-29T21:56:47Z] Verifying SHA-256 checksums of frozen scoring files against q1/README.md...
+q1/edm.py: OK
+q1/sample.py: OK
+q1/eval_uncertainty.py: OK
+q1/screen.py: OK
+[2026-12-29T21:56:47Z] Disk check before screen 10k q1_A_diff_w0p001_s0 (estimated need: 0.50 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  765G   42G  95% /mnt/c
+[2026-12-29T21:56:47Z] GPU idle check before screen 10k q1_A_diff_w0p001_s0:
+[2026-12-29T21:56:47Z] GPU compute apps: none; free VRAM: 7292 MiB
+[2026-12-29T21:56:47Z] START screen 10k run q1_A_diff_w0p001_s0 (w=0.001, --steps 50000 --stop_at 10000 --snap_at 10000)
+Finite-loss check PASSED for screen q1_A_diff_w0p001_s0 (100 logged train entries).
+[2026-12-29T22:51:44Z] DONE screen 10k run q1_A_diff_w0p001_s0
+[2026-12-29T22:51:44Z] Disk check before screen 10k q1_A_diff_w0p01_s0 (estimated need: 0.50 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  779G   28G  97% /mnt/c
+[2026-12-29T22:51:45Z] GPU idle check before screen 10k q1_A_diff_w0p01_s0:
+[2026-12-29T22:51:45Z] GPU compute apps: none; free VRAM: 7319 MiB
+[2026-12-29T22:51:45Z] START screen 10k run q1_A_diff_w0p01_s0 (w=0.01, --steps 50000 --stop_at 10000 --snap_at 10000)
+Finite-loss check PASSED for screen q1_A_diff_w0p01_s0 (100 logged train entries).
+[2026-12-29T23:47:33Z] DONE screen 10k run q1_A_diff_w0p01_s0
+[2026-12-29T23:47:33Z] Disk check before screen 10k q1_A_diff_w0p1_s0 (estimated need: 0.50 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  775G   32G  97% /mnt/c
+[2026-12-29T23:47:33Z] GPU idle check before screen 10k q1_A_diff_w0p1_s0:
+[2026-12-29T23:47:33Z] GPU compute apps: none; free VRAM: 7314 MiB
+[2026-12-29T23:47:33Z] START screen 10k run q1_A_diff_w0p1_s0 (w=0.1, --steps 50000 --stop_at 10000 --snap_at 10000)
+Finite-loss check PASSED for screen q1_A_diff_w0p1_s0 (100 logged train entries).
+[2026-12-30T00:43:49Z] DONE screen 10k run q1_A_diff_w0p1_s0
+[2026-12-30T00:43:49Z] Disk check before q1.screen evaluation (estimated need: 0.05 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  775G   31G  97% /mnt/c
+[2026-12-30T00:43:49Z] GPU idle check before q1.screen evaluation:
+[2026-12-30T00:43:49Z] GPU compute apps: none; free VRAM: 7319 MiB
+[2026-12-30T00:43:49Z] START q1.screen evaluation -> results_q1/screen_decision.json
+[2026-12-30T00:58:29Z] DONE q1.screen evaluation
+[2026-12-30T00:58:29Z] Weight screen SELECTED w=0.01 (tag=0p01, dir=runs_q1/q1_A_diff_w0p01_s0).
+[2026-12-30T00:58:29Z] Moved unchosen screen run runs_q1/q1_A_diff_w0p001_s0 -> runs_q1_screen/q1_A_diff_w0p001_s0 (0-byte rename)
+[2026-12-30T00:58:29Z] Moved unchosen screen run runs_q1/q1_A_diff_w0p1_s0 -> runs_q1_screen/q1_A_diff_w0p1_s0 (0-byte rename)
+[2026-12-30T00:58:29Z] Disk check before train 50k q1_A_diff_w0p01_s0 (estimated need: 0.45 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  775G   31G  97% /mnt/c
+[2026-12-30T00:58:29Z] GPU idle check before train 50k q1_A_diff_w0p01_s0:
+[2026-12-30T00:58:29Z] GPU compute apps: none; free VRAM: 7308 MiB
+[2026-12-30T00:58:29Z] START 50k training q1_A_diff_w0p01_s0 (variant=A, mode=diff, w=0.01)

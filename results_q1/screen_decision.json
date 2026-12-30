@@ -1,0 +1,85 @@
+{
+  "status": "SELECTED",
+  "chosen_w": 0.01,
+  "best_passing_tune_bal_acc": 0.7700280351034314,
+  "chosen_tune_bal_acc": 0.7700127107343946,
+  "tie_break_eligible_ws": [
+    0.001,
+    0.01
+  ],
+  "ref_stats": {
+    "n_frames": 50000,
+    "spread_2048": 0.9556083679199219,
+    "eff_rank_2048": 92.57781219482422,
+    "spread_50000": 0.9543716907501221,
+    "eff_rank_50000": 93.57636260986328,
+    "realz_judge_acc": 0.8630233524227767,
+    "realz_judge_bal_acc": 0.8154333307511038,
+    "realz_visible_tiles": 539216
+  },
+  "thresholds": {
+    "min_spread_2048": 0.47780418395996094,
+    "min_eff_rank_2048": 46.28890609741211,
+    "min_realz_judge_acc": 0.8430233524227767,
+    "bal_acc_tie_margin": 0.01
+  },
+  "candidates": [
+    {
+      "w": 0.001,
+      "ckpt": "runs_q1/q1_A_diff_w0p001_s0/ckpt_step10000.pt",
+      "n_frames": 50000,
+      "spread_2048": 0.7568879127502441,
+      "eff_rank_2048": 181.908203125,
+      "spread_50000": 0.7530099153518677,
+      "eff_rank_50000": 185.4424285888672,
+      "realz_judge_acc": 0.9012640574463666,
+      "realz_judge_bal_acc": 0.8738032684548449,
+      "realz_visible_tiles": 539216,
+      "tune_bal_acc": 0.7700280351034314,
+      "tune_raw_acc": 0.8100900800401595,
+      "tune_n_tiles": 537855,
+      "tune_brier_vote": 0.13917242984274772,
+      "tune_ece_vote": 0.06378348166022482,
+      "passed": true,
+      "reject_reasons": []
+    },
+    {
+      "w": 0.01,
+      "ckpt": "runs_q1/q1_A_diff_w0p01_s0/ckpt_step10000.pt",
+      "n_frames": 50000,
+      "spread_2048": 0.9257602691650391,
+      "eff_rank_2048": 170.6651153564453,
+      "spread_50000": 0.9244140386581421,
+      "eff_rank_50000": 173.48617553710938,
+      "realz_judge_acc": 0.9021523842022492,
+      "realz_judge_bal_acc": 0.8707740667029757,
+      "realz_visible_tiles": 539216,
+      "tune_bal_acc": 0.7700127107343946,
+      "tune_raw_acc": 0.8008571083284528,
+      "tune_n_tiles": 537855,
+      "tune_brier_vote": 0.14346666281945764,
+      "tune_ece_vote": 0.07324393640681512,
+      "passed": true,
+      "reject_reasons": []
+    },
+    {
+      "w": 0.1,
+      "ckpt": "runs_q1/q1_A_diff_w0p1_s0/ckpt_step10000.pt",
+      "n_frames": 50000,
+      "spread_2048": 0.9623090624809265,
+      "eff_rank_2048": 152.2853240966797,
+      "spread_50000": 0.961432933807373,
+      "eff_rank_50000": 154.39364624023438,
+      "realz_judge_acc": 0.9016887481083647,
+      "realz_judge_bal_acc": 0.8726048259506589,
+      "realz_visible_tiles": 539216,
+      "tune_bal_acc": 0.7584990505501499,
+      "tune_raw_acc": 0.7902631750192896,
+      "tune_n_tiles": 537855,
+      "tune_brier_vote": 0.1483661450609096,
+      "tune_ece_vote": 0.0761398626522855,
+      "passed": true,
+      "reject_reasons": []
+    }
+  ]
+}
