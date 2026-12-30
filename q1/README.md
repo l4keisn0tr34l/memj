@@ -187,4 +187,4 @@ Measured exact serialized sizes in `/tmp` (deleted immediately after measuring):
 After any future power loss or unexpected shutdown during the PC Stage 1 chain:
 
 - **If `logs_q1/stage1_gate.log` shows the gate has already acted** (i.e., `GATE TRIGGERED` / handoff to Part 2 occurred): relaunch **only** `q1/run_stage1_pc_part2.sh` plus `q1/disk_watchdog.sh` targeting Part 2's PID — **never** relaunch `q1/run_stage1_pc.sh`.
-- **If `logs_q1/stage1_gate.log` has not acted yet:** launch `q1/stage1_gate.sh` first, confirm it is running, and only then relaunch `q1/run_stage1_pc.sh` and `q1/disk_watchdog.sh`.
+- **If `logs_q1/stage1_gate.log` has not acted yet:** relaunch `q1/run_stage1_pc.sh` first, confirm `logs_q1/stage1_pc.pid` holds the new PID, then launch `q1/stage1_gate.sh` within a minute (and launch `q1/disk_watchdog.sh` for the new PID).

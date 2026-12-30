@@ -52,7 +52,8 @@ PY
 
 check_gpu_idle() {
   local label="$1"
-  log "GPU idle check before ${label}:"
+  local min_free_mib="${2:-6200}"
+  log "GPU idle check before ${label} (min free VRAM: ${min_free_mib} MiB):"
   local apps
   apps="$(nvidia-smi --query-compute-apps=pid,process_name,used_memory --format=csv,noheader | sed '/^[[:space:]]*$/d' || true)"
   if [ -n "$apps" ]; then
@@ -62,8 +63,8 @@ check_gpu_idle() {
   local free_mib
   free_mib="$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits | head -n 1 | tr -d '[:space:]')"
   log "GPU compute apps: none; free VRAM: ${free_mib} MiB"
-  if [ "${free_mib:-0}" -lt 6500 ]; then
-    log "ERROR: GPU free VRAM (${free_mib} MiB) < 6500 MiB before ${label}; another GPU workload may be active."
+  if [ "${free_mib:-0}" -lt "$min_free_mib" ]; then
+    log "ERROR: GPU free VRAM (${free_mib} MiB) < ${min_free_mib} MiB before ${label}; another GPU workload may be active."
     exit 1
   fi
 }
@@ -123,7 +124,7 @@ run_eval_suite() {
       continue
     fi
     check_disk "0.05" "eval ${run} ${split} ${starts}"
-    check_gpu_idle "eval ${run} ${split} ${starts}"
+    check_gpu_idle "eval ${run} ${split} ${starts}" 2500
     log "START eval ${run}: split=${split}, starts=${starts} -> ${out_json}"
     "$PY" -m q1.eval_uncertainty \
       --ckpt "$ckpt" \
@@ -161,7 +162,7 @@ run_50k_and_eval() {
     log "SKIP 50k training ${run} (${rdir}/train_done.json exists)"
   else
     check_disk "$est_gb" "train 50k ${run}"
-    check_gpu_idle "train 50k ${run}"
+    check_gpu_idle "train 50k ${run}" 6200
     log "START 50k training ${run} (variant=${variant}, mode=${mode}, w=${chosen_w})"
     "$PY" -m q1.train \
       --variant "$variant" \
