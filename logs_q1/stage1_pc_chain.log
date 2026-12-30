@@ -174,3 +174,58 @@ C:\             806G  774G   33G  96% /mnt/c
 [2026-12-30T19:42:15Z] GPU idle check before eval q1_A_det_w0p01_s0 tune q1:
 [2026-12-30T19:42:15Z] GPU compute apps: none; free VRAM: 6449 MiB
 [2026-12-30T19:42:15Z] ERROR: GPU free VRAM (6449 MiB) < 6500 MiB before eval q1_A_det_w0p01_s0 tune q1; another GPU workload may be active.
+[2026-12-30T19:45:52Z] === Stage 1 PC chain started (PID 13657) ===
+[2026-12-30T19:45:52Z] Verifying SHA-256 checksums of frozen scoring files against q1/README.md...
+q1/edm.py: OK
+q1/sample.py: OK
+q1/eval_uncertainty.py: OK
+q1/screen.py: OK
+[2026-12-30T19:45:52Z] SKIP screen run q1_A_diff_w0p001_s0 (already stopped/completed or decision already exists)
+Finite-loss check PASSED for screen q1_A_diff_w0p001_s0 (100 logged train entries).
+[2026-12-30T19:45:52Z] SKIP screen run q1_A_diff_w0p01_s0 (already stopped/completed or decision already exists)
+Finite-loss check PASSED for screen q1_A_diff_w0p01_s0 (501 logged train entries).
+[2026-12-30T19:45:52Z] SKIP screen run q1_A_diff_w0p1_s0 (already stopped/completed or decision already exists)
+Finite-loss check PASSED for screen q1_A_diff_w0p1_s0 (100 logged train entries).
+[2026-12-30T19:45:52Z] SKIP q1.screen (results_q1/screen_decision.json already exists)
+[2026-12-30T19:45:52Z] Weight screen SELECTED w=0.01 (tag=0p01, dir=runs_q1/q1_A_diff_w0p01_s0).
+[2026-12-30T19:45:52Z] SKIP move runs_q1/q1_A_diff_w0p001_s0 (already isolated at runs_q1_screen/q1_A_diff_w0p001_s0)
+[2026-12-30T19:45:52Z] SKIP move runs_q1/q1_A_diff_w0p1_s0 (already isolated at runs_q1_screen/q1_A_diff_w0p1_s0)
+[2026-12-30T19:45:52Z] SKIP 50k training q1_A_diff_w0p01_s0 (runs_q1/q1_A_diff_w0p01_s0/train_done.json exists)
+Finite-loss check PASSED for train 50k q1_A_diff_w0p01_s0 (501 logged train entries).
+[2026-12-30T19:45:52Z] SKIP eval results_q1/q1_A_diff_w0p01_s0_tune_q1.json (already exists)
+[2026-12-30T19:45:52Z] SKIP eval results_q1/q1_A_diff_w0p01_s0_verdict_q1.json (already exists)
+[2026-12-30T19:45:52Z] SKIP eval results_q1/q1_A_diff_w0p01_s0_verdict_pilot.json (already exists)
+[2026-12-30T19:45:52Z] SKIP 50k training q1_Geom_diff_w0p01_s0 (runs_q1/q1_Geom_diff_w0p01_s0/train_done.json exists)
+Finite-loss check PASSED for train 50k q1_Geom_diff_w0p01_s0 (501 logged train entries).
+[2026-12-30T19:45:52Z] SKIP eval results_q1/q1_Geom_diff_w0p01_s0_tune_q1.json (already exists)
+[2026-12-30T19:45:52Z] SKIP eval results_q1/q1_Geom_diff_w0p01_s0_verdict_q1.json (already exists)
+[2026-12-30T19:45:52Z] SKIP eval results_q1/q1_Geom_diff_w0p01_s0_verdict_pilot.json (already exists)
+[2026-12-30T19:45:52Z] SKIP 50k training q1_A_det_w0p01_s0 (runs_q1/q1_A_det_w0p01_s0/train_done.json exists)
+Finite-loss check PASSED for train 50k q1_A_det_w0p01_s0 (501 logged train entries).
+[2026-12-30T19:45:52Z] Disk check before eval q1_A_det_w0p01_s0 tune q1 (estimated need: 0.05 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  774G   33G  96% /mnt/c
+[2026-12-30T19:45:52Z] GPU idle check before eval q1_A_det_w0p01_s0 tune q1:
+[2026-12-30T19:45:52Z] GPU compute apps: none; free VRAM: 6858 MiB
+[2026-12-30T19:45:52Z] START eval q1_A_det_w0p01_s0: split=tune, starts=q1 -> results_q1/q1_A_det_w0p01_s0_tune_q1.json
+[2026-12-30T19:46:20Z] DONE eval results_q1/q1_A_det_w0p01_s0_tune_q1.json
+[2026-12-30T19:46:20Z] Disk check before eval q1_A_det_w0p01_s0 verdict q1 (estimated need: 0.05 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  774G   33G  96% /mnt/c
+[2026-12-30T19:46:20Z] GPU idle check before eval q1_A_det_w0p01_s0 verdict q1:
+[2026-12-30T19:46:20Z] GPU compute apps: none; free VRAM: 6858 MiB
+[2026-12-30T19:46:20Z] START eval q1_A_det_w0p01_s0: split=verdict, starts=q1 -> results_q1/q1_A_det_w0p01_s0_verdict_q1.json
+[2026-12-30T19:47:37Z] DONE eval results_q1/q1_A_det_w0p01_s0_verdict_q1.json
+[2026-12-30T19:47:37Z] Disk check before eval q1_A_det_w0p01_s0 verdict pilot (estimated need: 0.05 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  774G   33G  96% /mnt/c
+[2026-12-30T19:47:37Z] GPU idle check before eval q1_A_det_w0p01_s0 verdict pilot:
+[2026-12-30T19:47:37Z] GPU compute apps: none; free VRAM: 6858 MiB
+[2026-12-30T19:47:37Z] START eval q1_A_det_w0p01_s0: split=verdict, starts=pilot -> results_q1/q1_A_det_w0p01_s0_verdict_pilot.json
+[2026-12-30T19:48:50Z] DONE eval results_q1/q1_A_det_w0p01_s0_verdict_pilot.json
+[2026-12-30T19:48:50Z] Disk check before train 50k q1_Geom_det_w0p01_s0 (estimated need: 0.25 GB; min free after run: 5.0 GB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  774G   33G  96% /mnt/c
+[2026-12-30T19:48:50Z] GPU idle check before train 50k q1_Geom_det_w0p01_s0:
+[2026-12-30T19:48:50Z] GPU compute apps: none; free VRAM: 6858 MiB
+[2026-12-30T19:48:50Z] START 50k training q1_Geom_det_w0p01_s0 (variant=Geom, mode=det, w=0.01)

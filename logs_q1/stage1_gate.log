@@ -1,2 +1,3 @@
 [2026-12-30T17:38:02Z] Gate started (gate_pid=10701, gate_pgid=10701, target_chain_pid=604, target_pgid=604, poll=10s, trigger='START 50k training q1_Bh_diff_w0p01_s0')
 [2026-12-30T19:42:23Z] chain exited without reaching Bh; gate not fired
+[2026-12-30T19:46:47Z] Gate started (gate_pid=13912, gate_pgid=13912, target_chain_pid=13657, target_pgid=13657, poll=10s, trigger='START 50k training q1_Bh_diff_w0p01_s0')

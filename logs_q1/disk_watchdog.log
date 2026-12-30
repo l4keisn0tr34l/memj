@@ -1034,3 +1034,22 @@
 [2026-12-30T19:40:15Z] OK: /mnt/c free=32.5665 GiB (>= 25.0 GiB), chain_pid=604, pgid=604
 [2026-12-30T19:41:18Z] OK: /mnt/c free=32.5664 GiB (>= 25.0 GiB), chain_pid=604, pgid=604
 [2026-12-30T19:42:22Z] Chain PID 604 is no longer running; watchdog exiting cleanly.
+[2026-12-30T19:46:39Z] Watchdog started (watchdog_pid=13895, chain_pid=13657, pgid=13657, min_free_gib=25.0, interval=60s)
+[2026-12-30T19:46:39Z] OK: /mnt/c free=32.5639 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:47:42Z] OK: /mnt/c free=32.5637 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:48:46Z] OK: /mnt/c free=32.5636 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:49:49Z] OK: /mnt/c free=32.5636 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:50:53Z] OK: /mnt/c free=32.5635 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:51:55Z] OK: /mnt/c free=32.5638 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:52:58Z] OK: /mnt/c free=32.5629 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:54:02Z] OK: /mnt/c free=32.5612 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:55:05Z] OK: /mnt/c free=32.5625 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:56:09Z] OK: /mnt/c free=32.5618 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:57:12Z] OK: /mnt/c free=32.5618 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:58:16Z] OK: /mnt/c free=32.5618 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T19:59:17Z] OK: /mnt/c free=32.5618 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T20:00:21Z] OK: /mnt/c free=32.5617 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T20:01:24Z] OK: /mnt/c free=32.5593 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T20:02:27Z] OK: /mnt/c free=32.5593 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T20:03:30Z] OK: /mnt/c free=32.5592 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
+[2026-12-30T20:04:34Z] OK: /mnt/c free=32.5547 GiB (>= 25.0 GiB), chain_pid=13657, pgid=13657
