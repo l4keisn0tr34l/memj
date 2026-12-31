@@ -26,3 +26,12 @@ C:\             806G  775G   32G  97% /mnt/c
 [2026-12-31T05:42:54Z] GPU idle check before eval q1_D_diff_w0p01_s0 verdict q1 (min free VRAM: 2500 MiB):
 [2026-12-31T05:42:54Z] GPU compute apps: none; free VRAM: 6743 MiB
 [2026-12-31T05:42:54Z] START eval q1_D_diff_w0p01_s0: split=verdict, starts=q1 -> results_q1/q1_D_diff_w0p01_s0_verdict_q1.json
+[2026-12-31T06:02:57Z] DONE eval results_q1/q1_D_diff_w0p01_s0_verdict_q1.json
+[2026-12-31T06:02:57Z] Disk check before eval q1_D_diff_w0p01_s0 verdict pilot (estimated need: 0.05 GB; min free after run: 25.0 GiB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  775G   32G  97% /mnt/c
+[2026-12-31T06:02:57Z] GPU idle check before eval q1_D_diff_w0p01_s0 verdict pilot (min free VRAM: 2500 MiB):
+[2026-12-31T06:02:57Z] GPU compute apps: none; free VRAM: 6743 MiB
+[2026-12-31T06:02:57Z] START eval q1_D_diff_w0p01_s0: split=verdict, starts=pilot -> results_q1/q1_D_diff_w0p01_s0_verdict_pilot.json
+[2026-12-31T06:25:47Z] DONE eval results_q1/q1_D_diff_w0p01_s0_verdict_pilot.json
+[2026-12-31T06:25:47Z] === Stage 1 part 2 COMPLETED; STOP before Bh for user review ===
