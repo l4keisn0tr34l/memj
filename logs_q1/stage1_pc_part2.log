@@ -11,3 +11,18 @@ C:\             806G  774G   33G  96% /mnt/c
 [2026-12-31T00:31:34Z] GPU idle check before train 50k q1_D_diff_w0p01_s0 (min free VRAM: 6200 MiB):
 [2026-12-31T00:31:34Z] GPU compute apps: none; free VRAM: 6817 MiB
 [2026-12-31T00:31:34Z] START 50k training q1_D_diff_w0p01_s0 (variant=D, mode=diff, w=0.01)
+[2026-12-31T05:37:51Z] DONE 50k training q1_D_diff_w0p01_s0
+Finite-loss check PASSED for train 50k q1_D_diff_w0p01_s0 (501 logged train entries).
+[2026-12-31T05:37:51Z] Disk check before eval q1_D_diff_w0p01_s0 tune q1 (estimated need: 0.05 GB; min free after run: 25.0 GiB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  775G   32G  97% /mnt/c
+[2026-12-31T05:37:51Z] GPU idle check before eval q1_D_diff_w0p01_s0 tune q1 (min free VRAM: 2500 MiB):
+[2026-12-31T05:37:51Z] GPU compute apps: none; free VRAM: 6743 MiB
+[2026-12-31T05:37:51Z] START eval q1_D_diff_w0p01_s0: split=tune, starts=q1 -> results_q1/q1_D_diff_w0p01_s0_tune_q1.json
+[2026-12-31T05:42:54Z] DONE eval results_q1/q1_D_diff_w0p01_s0_tune_q1.json
+[2026-12-31T05:42:54Z] Disk check before eval q1_D_diff_w0p01_s0 verdict q1 (estimated need: 0.05 GB; min free after run: 25.0 GiB):
+Filesystem      Size  Used Avail Use% Mounted on
+C:\             806G  775G   32G  97% /mnt/c
+[2026-12-31T05:42:54Z] GPU idle check before eval q1_D_diff_w0p01_s0 verdict q1 (min free VRAM: 2500 MiB):
+[2026-12-31T05:42:54Z] GPU compute apps: none; free VRAM: 6743 MiB
+[2026-12-31T05:42:54Z] START eval q1_D_diff_w0p01_s0: split=verdict, starts=q1 -> results_q1/q1_D_diff_w0p01_s0_verdict_q1.json
