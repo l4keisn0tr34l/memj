@@ -291,7 +291,8 @@ def _pm_entry(bal, hit):
 
 
 def test_item1_pass_mark_paired_by_seed():
-    """Locked rule (1 Jan 2027): (a) bal > Bh_real all seeds AND mean gain > 2 SD; (b) hit > Bh_real all seeds;
+    """Locked rule (1 Jan 2027): (a) bal > Bh_real all seeds AND mean gain > 2 SD AND mean gain >= 0.5 pp;
+    (b) hit > Bh_real all seeds;
     (c) bal > per-seed max of the two E-div-real controls in all seeds; winner = largest mean bal gain."""
     bh = [0.730, 0.740, 0.735]
     val = {
@@ -310,8 +311,8 @@ def test_item1_pass_mark_paired_by_seed():
         "FailOneSeed": _pm_entry([0.750, 0.739, 0.755], [0.22] * 3),
         # bal fine, hit rate ties Bh_real in one seed -> fails (b)
         "FailHit": _pm_entry([0.750, 0.760, 0.755], [0.22, 0.19, 0.22]),
-        # gains +0.25 pp in every seed (passes a, b) but below the per-seed E-div-real max in seeds 0 and 2 -> fails (c)
-        "FailEdiv": _pm_entry([0.7325, 0.7425, 0.7375], [0.22] * 3),
+        # gains +0.6 pp in every seed (passes a, b) but below the per-seed E-div-real max (0.743) in seed 2 -> fails (c)
+        "FailEdiv": _pm_entry([0.736, 0.746, 0.741], [0.22] * 3),
         # beats E_div_real_Bh (higher by mean) in every seed, but loses to E_div_real_E in seed 2 -> fails (c) under
         # the strict per-seed-max reading (would have passed the mean-based reading)
         "FailPerSeedMax": _pm_entry([0.744, 0.752, 0.7425], [0.22] * 3),
@@ -325,12 +326,30 @@ def test_item1_pass_mark_paired_by_seed():
     assert not m["FailNoise"]["PASS"] and m["FailNoise"]["a_bal_beats_bh_real_all_seeds"] and not m["FailNoise"]["a_mean_gain_gt_2sd"]
     assert not m["FailOneSeed"]["PASS"] and not m["FailOneSeed"]["a_bal_beats_bh_real_all_seeds"]
     assert not m["FailHit"]["PASS"] and not m["FailHit"]["b_hit_beats_bh_real_all_seeds"]
-    assert not m["FailEdiv"]["PASS"] and m["FailEdiv"]["a_mean_gain_gt_2sd"] and not m["FailEdiv"]["c_bal_beats_per_seed_max_e_div_real_all_seeds"]
+    fe = m["FailEdiv"]
+    assert fe["a_bal_beats_bh_real_all_seeds"] and fe["a_mean_gain_gt_2sd"] and fe["a_mean_gain_ge_0p5pp"] and fe["b_hit_beats_bh_real_all_seeds"]
+    assert not fe["PASS"] and not fe["c_bal_beats_per_seed_max_e_div_real_all_seeds"]
     fp = m["FailPerSeedMax"]
     assert fp["a_bal_beats_bh_real_all_seeds"] and fp["a_mean_gain_gt_2sd"] and fp["b_hit_beats_bh_real_all_seeds"]
     assert not fp["c_bal_beats_per_seed_max_e_div_real_all_seeds"] and not fp["PASS"]
     assert fp["per_seed_bal_gain_vs_per_seed_max_e_div_real_pp"][2] < 0 < fp["per_seed_bal_gain_vs_per_seed_max_e_div_real_pp"][0]
     assert set(m) == {"Pass1", "Pass2", "FailNoise", "FailOneSeed", "FailHit", "FailEdiv", "FailPerSeedMax"}   # controls not judged
+
+    # (a) minimum mean gain 0.5 pp: consistent +0.4 pp (SD 0, beats everything else) fails; exactly +0.5 pp passes
+    bh2 = [0.730, 0.740, 0.735]
+    val2 = {
+        "Bh_normal": _pm_entry([0.70] * 3, [0.1] * 3),
+        "Bh_real": _pm_entry(bh2, [0.19] * 3),
+        "E_div_real_E": _pm_entry([0.70] * 3, [0.15] * 3),
+        "E_div_real_Bh": _pm_entry([0.71] * 3, [0.15] * 3),
+        "Small": _pm_entry([b + 0.004 for b in bh2], [0.22] * 3),
+        "Edge": _pm_entry([b + 0.005 for b in bh2], [0.22] * 3),
+    }
+    m2 = evaluate_pass_mark(val2, ["0", "1", "2"])["methods"]
+    sm = m2["Small"]
+    assert sm["a_bal_beats_bh_real_all_seeds"] and sm["a_mean_gain_gt_2sd"] and sm["b_hit_beats_bh_real_all_seeds"]
+    assert sm["c_bal_beats_per_seed_max_e_div_real_all_seeds"] and not sm["a_mean_gain_ge_0p5pp"] and not sm["PASS"]
+    assert m2["Edge"]["a_mean_gain_ge_0p5pp"] and m2["Edge"]["PASS"]
 
     # Fewer than 3 seeds: nothing can pass
     val1 = {k: {"seeds": ["0"], "per_seed": {"0": e["per_seed"]["0"]}} for k, e in val.items()}
@@ -360,6 +379,42 @@ def test_item1_part_cache_resume(tmp_path):
     c.run(dict(f, seed="1"), lambda: calls.append(4) or {})
     assert calls == [1, 3, 4]
     assert not list((tmp_path / "parts").glob("*.tmp"))
+
+
+def test_item1_signature_covers_code_ckpt_env(tmp_path):
+    """Cache signature: SHA-256 of item1_eval.py and the result-affecting modules, checkpoint SHA-256, torch/GPU."""
+    import hashlib, importlib
+    from pilot_mm.item1_eval import RESULT_MODULES, _sha256_file, code_fingerprint, env_fingerprint
+    fp = code_fingerprint()
+    for need in ("pilot_mm.item1_eval", "pilot.models", "pilot_mm.evaluate", "pilot_mm.judge", "pilot_mm.data",
+                 "pilot_mm.models", "pilot_mm.dataset", "pilot_mm.oracle"):
+        assert need in fp
+    for mod, h in fp.items():
+        assert h == hashlib.sha256(open(importlib.import_module(mod).__file__, "rb").read()).hexdigest()
+    env = env_fingerprint(torch.device("cpu"))
+    assert env["torch"] == torch.__version__ and env["gpu"] == "cpu" and "cuda" in env
+    f = tmp_path / "ck.pt"
+    f.write_bytes(b"a")
+    h1 = _sha256_file(str(f))
+    import os, time
+    time.sleep(0.01)
+    f.write_bytes(b"b")                     # content change (new mtime) -> new hash, not the cached one
+    os.utime(f, ns=(time.time_ns(), time.time_ns()))
+    assert _sha256_file(str(f)) != h1 == hashlib.sha256(b"a").hexdigest()
+
+
+def test_item1_nonplateau_judge_is_error(tmp_path):
+    import os, subprocess, sys
+    j = "/home/aarnav/attjep/runs_mm/judge/judge.pt"      # the early-stop (non-plateau) judge
+    if not os.path.exists(j):
+        import pytest
+        pytest.skip("non-plateau judge not present")
+    env = dict(os.environ, CUDA_VISIBLE_DEVICES="", PYTHONPATH=os.path.join(os.path.dirname(__file__), ".."))
+    cmd = [sys.executable, "-m", "pilot_mm.item1_eval", "--seeds", "0", "--dev", "cpu", "--judge", j,
+           "--out_dir", str(tmp_path / "o"), "--skip_stage0", "--n_tune", "1", "--n_verdict", "1", "--n_test", "1"]
+    r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=300)
+    assert r.returncode != 0 and "not the plateau judge" in r.stderr
+    assert not (tmp_path / "o" / "parts").exists()
 
 
 def test_item1_tape_bayes_bf16_scores():

@@ -31,7 +31,7 @@ Selection rule (strictly validation-only; test reported alongside, NEVER used to
   2. Locked pass mark (fixed 1 Jan 2027, before any results), on VERDICT (400 val trajectories), h51-100,
      Bh s0-s2 paired by seed (seed s of a method uses the Bh seed-s weights; Bh_real seed s is its pair):
        (a) bal(X, s) > bal(Bh_real, s) in all 3 seeds, AND mean_s(gain_s) > 2 * SD_s(gain_s) (ddof=1),
-           where gain_s = bal(X, s) - bal(Bh_real, s);
+           AND mean_s(gain_s) >= 0.5 pp, where gain_s = bal(X, s) - bal(Bh_real, s);
        (b) hit_rate(X, s) > hit_rate(Bh_real, s) in all 3 seeds;
        (c) bal(X, s) > max(bal(E_div_real_E, s), bal(E_div_real_Bh, s)) in all 3 seeds, i.e. in each seed the
            method must beat whichever E-div-real control is higher IN THAT SEED (strict, per-seed maximum).
@@ -43,10 +43,13 @@ E-div-real random picks use a fixed, seed-dependent generator seed: E_DIV_SEED_B
 (= 1000 + s; the same for the E and Bh weights of one seed, so the two controls are paired). Logged in the output.
 
 Resume: every (split, method, config, seed) evaluation is written to <out_dir>/parts/ as soon as it finishes
-(atomic write), keyed by a signature of everything that determines it (code sha, checkpoint, judge, episodes,
-method, params, generator seed, device, batch size). A rerun with the same arguments skips finished parts.
+(atomic write), keyed by a signature of everything that determines it: SHA-256 of this file and of every module it
+imports that computes results (pilot/models.py, pilot/latent_match.py, pilot/env.py, pilot_mm/{models, evaluate, judge,
+data, dataset, oracle, val_split, geom, raycast}.py), checkpoint SHA-256, judge SHA-256, episodes, method, params,
+generator seed, device, GPU name, torch/CUDA version, batch size. A rerun skips finished parts; any change recomputes.
 
-Usage (the judge must be given explicitly: the plateau judge, runs_mm/judge_plateau/judge.pt):
+Usage (the judge must be given explicitly: the plateau judge, runs_mm/judge_plateau/judge.pt; any other judge is an
+error unless --allow_nonplateau_judge is passed):
   python -m pilot_mm.item1_eval --seeds 0 1 2 --dev cuda --out_dir results/mm_item1 \
       --runs_root /home/aarnav/attjep/runs_mm --judge /home/aarnav/attjep/runs_mm/judge_plateau/judge.pt
   python -m pilot_mm.item1_eval ... --stage0_only            # gate only (about 9 min on the 3060 Ti)
@@ -87,9 +90,10 @@ STAGE0_TOL_PP = 0.1
 # E-div-real generator seed = E_DIV_SEED_BASE + training seed (fixed, logged; same for E and Bh weights of a seed)
 E_DIV_SEED_BASE = 1000
 PASS_HB = "h51_100"
+PASS_MIN_MEAN_GAIN_PP = 0.5   # (a): mean paired balanced-accuracy gain over Bh_real must be >= 0.5 pp
 PASS_MARK_RULE = (
     "VERDICT h51-100, paired by seed over exactly 3 seeds: (a) bal > Bh_real in all 3 seeds AND mean paired gain > "
-    "2 x SD (ddof=1) of the per-seed gains; (b) hit rate > Bh_real in all 3 seeds; (c) in each of the 3 seeds, bal > "
+    "2 x SD (ddof=1) of the per-seed gains AND mean paired gain >= 0.5 pp; (b) hit rate > Bh_real in all 3 seeds; (c) in each of the 3 seeds, bal > "
     "whichever of E_div_real_E / E_div_real_Bh has the higher bal in that seed (per-seed maximum). "
     "Winner among passing methods: largest mean bal gain over Bh_real."
 )
@@ -890,6 +894,7 @@ def evaluate_pass_mark(val_summary: dict[str, dict], seeds: list[str] | None = N
         sd = float(np.std(gain, ddof=1)) if len(gain) > 1 else float("nan")
         a_all = bool((gain > 0).all())
         a_sig = bool(len(gain) > 1 and gain.mean() > 2.0 * sd)
+        a_min = bool(gain.mean() * 100.0 >= PASS_MIN_MEAN_GAIN_PP - 1e-9)   # 1e-9 pp: float-representation slack only
         b = bool((x_hit > bh_hit).all())
         c = bool((x_bal > ctrl).all())
         methods[name] = {
@@ -900,9 +905,10 @@ def evaluate_pass_mark(val_summary: dict[str, dict], seeds: list[str] | None = N
             "per_seed_bal_gain_vs_per_seed_max_e_div_real_pp": ((x_bal - ctrl) * 100.0).tolist(),
             "a_bal_beats_bh_real_all_seeds": a_all,
             "a_mean_gain_gt_2sd": a_sig,
+            "a_mean_gain_ge_0p5pp": a_min,
             "b_hit_beats_bh_real_all_seeds": b,
             "c_bal_beats_per_seed_max_e_div_real_all_seeds": c,
-            "PASS": bool(applicable and a_all and a_sig and b and c),
+            "PASS": bool(applicable and a_all and a_sig and a_min and b and c),
         }
     passing = [n for n, v in methods.items() if v["PASS"]]
     winner = max(passing, key=lambda n: methods[n]["mean_bal_gain_vs_bh_real_pp"]) if passing else None
@@ -990,6 +996,7 @@ def format_pass_table(res: dict[str, Any]) -> str:
             v_str = ("**PASS**" + (" (winner)" if name == vd["winner"] else "")) if v["PASS"] else (
                 f"FAIL (a all:{'✓' if v['a_bal_beats_bh_real_all_seeds'] else '✗'}, "
                 f"a 2SD:{'✓' if v['a_mean_gain_gt_2sd'] else '✗'}, "
+                f"a ≥0.5pp:{'✓' if v['a_mean_gain_ge_0p5pp'] else '✗'}, "
                 f"b hit:{'✓' if v['b_hit_beats_bh_real_all_seeds'] else '✗'}, "
                 f"c Ediv:{'✓' if v['c_bal_beats_per_seed_max_e_div_real_all_seeds'] else '✗'})"
             )
@@ -1026,12 +1033,41 @@ def format_pass_table(res: dict[str, Any]) -> str:
 
 
 # ------------------------------------------------------------------ resumable per-part cache
+_SHA_CACHE: dict[tuple, str] = {}
+
+# Every module whose code can change item1 results (item1 itself + everything it imports that computes them)
+RESULT_MODULES = (
+    "pilot_mm.item1_eval", "pilot.models", "pilot.latent_match", "pilot.env", "pilot_mm.models", "pilot_mm.evaluate",
+    "pilot_mm.judge", "pilot_mm.data", "pilot_mm.dataset", "pilot_mm.oracle", "pilot_mm.val_split", "pilot_mm.geom",
+    "pilot_mm.raycast",
+)
+
+
+def code_fingerprint() -> dict[str, str]:
+    """SHA-256 of the source file of every module in RESULT_MODULES (keyed by module name)."""
+    import importlib
+    return {m: _sha256_file(os.path.abspath(importlib.import_module(m).__file__)) for m in RESULT_MODULES}
+
+
+def env_fingerprint(dev: torch.device) -> dict[str, str]:
+    return {
+        "torch": torch.__version__,
+        "cuda": str(torch.version.cuda),
+        "gpu": torch.cuda.get_device_name(dev) if dev.type == "cuda" else "cpu",
+    }
+
+
 def _sha256_file(path: str) -> str:
+    st = os.stat(path)
+    key = (path, st.st_size, st.st_mtime_ns)
+    if key in _SHA_CACHE:
+        return _SHA_CACHE[key]
     h = hashlib.sha256()
     with open(path, "rb") as f:
         for chunk in iter(lambda: f.read(1 << 20), b""):
             h.update(chunk)
-    return h.hexdigest()
+    _SHA_CACHE[key] = h.hexdigest()
+    return _SHA_CACHE[key]
 
 
 def _names_sha(names: list[str]) -> str:
@@ -1041,8 +1077,9 @@ def _names_sha(names: list[str]) -> str:
 class PartCache:
     """One JSON per finished (split, label, seed, config) evaluation in <out_dir>/parts/, written atomically.
 
-    A part is reused only if its stored signature equals the requested one (code sha, checkpoint, judge, episodes,
-    method, params, generator seed, anatomy flag, device type, batch size, T0S, horizon); otherwise it is recomputed.
+    A part is reused only if its stored signature equals the requested one (SHA-256 of item1_eval.py and of every
+    module in RESULT_MODULES, checkpoint path + SHA-256, judge path + SHA-256, episode list, method, params, generator
+    seed, anatomy flag, device type, GPU name, torch/CUDA version, batch size, T0S, horizon); any change -> recompute.
     """
 
     def __init__(self, root: str, common: dict[str, Any]):
@@ -1091,7 +1128,8 @@ def _eval_seeds(
         gs = e_div_gen_seed(s) if method == "e_div_real" else 0
         fields = {
             "split": sp.name, "names_sha256": sp.sha, "n_episodes": len(sp.names), "label": label, "method": method,
-            "real_only": bool(real_only), "params": params, "seed": str(s), "ckpt": ck_path, "gen_seed": gs,
+            "real_only": bool(real_only), "params": params, "seed": str(s), "ckpt": ck_path,
+            "ckpt_sha256": _sha256_file(ck_path), "gen_seed": gs,
             "collect_anatomy": bool(collect_anatomy),
         }
         out[s] = cache.run(fields, lambda m=m, gs=gs: evaluate_method(
@@ -1135,6 +1173,8 @@ def main():
     ap.add_argument("--runs_root", default="runs_mm")
     ap.add_argument("--data_root", default=ds.ROOT)
     ap.add_argument("--judge", required=True, help="judge checkpoint; must be the plateau judge runs_mm/judge_plateau/judge.pt")
+    ap.add_argument("--allow_nonplateau_judge", action="store_true",
+                    help="allow a judge outside a judge_plateau/ directory (otherwise an error)")
     ap.add_argument("--val_split_json", default=DEFAULT_SPLIT_PATH,
                     help="frozen disjoint TUNE (100) / VERDICT (400) split JSON (auto-created if absent)")
     ap.add_argument("--n_tune", type=int, default=None, help="debug/smoke only: cap TUNE trajectories")
@@ -1166,13 +1206,18 @@ def main():
     jpath = os.path.abspath(args.judge)
     judge, jinfo = _load_judge(jpath, dev, man["sha256"])
     if os.path.basename(os.path.dirname(jpath)) != "judge_plateau":
-        print(f"WARNING: --judge {jpath} is not the plateau judge (runs_mm/judge_plateau/judge.pt)", flush=True)
+        if not args.allow_nonplateau_judge:
+            sys.exit(f"ERROR: --judge {jpath} is not the plateau judge (.../judge_plateau/judge.pt). "
+                     "Pass --allow_nonplateau_judge to use it anyway.")
+        print(f"WARNING: --judge {jpath} is not the plateau judge; allowed by --allow_nonplateau_judge", flush=True)
+    jinfo["nonplateau_allowed"] = bool(args.allow_nonplateau_judge)
     jinfo["sha256"] = _sha256_file(jpath)
 
     os.makedirs(args.out_dir, exist_ok=True)
     cache = PartCache(os.path.join(args.out_dir, "parts"), {
         "cache_version": CACHE_VERSION,
-        "code_sha256": _sha256_file(os.path.abspath(__file__)),
+        "code_sha256": code_fingerprint(),
+        "env": env_fingerprint(dev),
         "judge": jpath, "judge_sha256": jinfo["sha256"],
         "manifest_sha256": man["sha256"], "dev": dev.type, "bs_traj": args.bs_traj,
         "t0s": list(T0S), "horizon": HORIZON,
