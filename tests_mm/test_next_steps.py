@@ -292,13 +292,14 @@ def _pm_entry(bal, hit):
 
 def test_item1_pass_mark_paired_by_seed():
     """Locked rule (1 Jan 2027): (a) bal > Bh_real all seeds AND mean gain > 2 SD; (b) hit > Bh_real all seeds;
-    (c) bal > stronger E-div-real (by mean) all seeds; winner = largest mean bal gain."""
+    (c) bal > per-seed max of the two E-div-real controls in all seeds; winner = largest mean bal gain."""
     bh = [0.730, 0.740, 0.735]
     val = {
         "Bh_normal": _pm_entry([0.72, 0.72, 0.72], [0.1, 0.1, 0.1]),
         "Bh_real": _pm_entry(bh, [0.19, 0.19, 0.19]),
-        "E_div_real_E": _pm_entry([0.725, 0.735, 0.730], [0.15] * 3),
-        "E_div_real_Bh": _pm_entry([0.733, 0.742, 0.737], [0.15] * 3),   # stronger by mean
+        # E_div_real_Bh is higher on average, but E_div_real_E is higher in seed 2 -> per-seed max = [.733, .742, .743]
+        "E_div_real_E": _pm_entry([0.725, 0.735, 0.743], [0.15] * 3),
+        "E_div_real_Bh": _pm_entry([0.733, 0.742, 0.737], [0.15] * 3),
         # gains +1.0, +1.1, +0.9 pp: mean 1.0 > 2 * 0.1 -> PASS
         "Pass1": _pm_entry([0.740, 0.751, 0.744], [0.22] * 3),
         # gains +2.0, +2.0, +2.0 pp: SD 0 -> PASS, larger mean gain -> winner
@@ -309,19 +310,27 @@ def test_item1_pass_mark_paired_by_seed():
         "FailOneSeed": _pm_entry([0.750, 0.739, 0.755], [0.22] * 3),
         # bal fine, hit rate ties Bh_real in one seed -> fails (b)
         "FailHit": _pm_entry([0.750, 0.760, 0.755], [0.22, 0.19, 0.22]),
-        # beats Bh_real clearly but not the stronger E-div-real (E_div_real_Bh) in seed 1 -> fails (c)
-        "FailEdiv": _pm_entry([0.7345, 0.7415, 0.7395], [0.22] * 3),
+        # gains +0.25 pp in every seed (passes a, b) but below the per-seed E-div-real max in seeds 0 and 2 -> fails (c)
+        "FailEdiv": _pm_entry([0.7325, 0.7425, 0.7375], [0.22] * 3),
+        # beats E_div_real_Bh (higher by mean) in every seed, but loses to E_div_real_E in seed 2 -> fails (c) under
+        # the strict per-seed-max reading (would have passed the mean-based reading)
+        "FailPerSeedMax": _pm_entry([0.744, 0.752, 0.7425], [0.22] * 3),
     }
     v = evaluate_pass_mark(val, ["0", "1", "2"])
     m = v["methods"]
-    assert v["rule_applicable"] and v["stronger_e_div_real"] == "E_div_real_Bh"
+    assert v["rule_applicable"]
+    assert v["stronger_e_div_real_per_seed"] == {"0": "E_div_real_Bh", "1": "E_div_real_Bh", "2": "E_div_real_E"}
     assert m["Pass1"]["PASS"] and m["Pass2"]["PASS"]
     assert v["winner"] == "Pass2"
     assert not m["FailNoise"]["PASS"] and m["FailNoise"]["a_bal_beats_bh_real_all_seeds"] and not m["FailNoise"]["a_mean_gain_gt_2sd"]
     assert not m["FailOneSeed"]["PASS"] and not m["FailOneSeed"]["a_bal_beats_bh_real_all_seeds"]
     assert not m["FailHit"]["PASS"] and not m["FailHit"]["b_hit_beats_bh_real_all_seeds"]
-    assert not m["FailEdiv"]["PASS"] and m["FailEdiv"]["a_mean_gain_gt_2sd"] and not m["FailEdiv"]["c_bal_beats_stronger_e_div_real_all_seeds"]
-    assert set(m) == {"Pass1", "Pass2", "FailNoise", "FailOneSeed", "FailHit", "FailEdiv"}   # controls not judged
+    assert not m["FailEdiv"]["PASS"] and m["FailEdiv"]["a_mean_gain_gt_2sd"] and not m["FailEdiv"]["c_bal_beats_per_seed_max_e_div_real_all_seeds"]
+    fp = m["FailPerSeedMax"]
+    assert fp["a_bal_beats_bh_real_all_seeds"] and fp["a_mean_gain_gt_2sd"] and fp["b_hit_beats_bh_real_all_seeds"]
+    assert not fp["c_bal_beats_per_seed_max_e_div_real_all_seeds"] and not fp["PASS"]
+    assert fp["per_seed_bal_gain_vs_per_seed_max_e_div_real_pp"][2] < 0 < fp["per_seed_bal_gain_vs_per_seed_max_e_div_real_pp"][0]
+    assert set(m) == {"Pass1", "Pass2", "FailNoise", "FailOneSeed", "FailHit", "FailEdiv", "FailPerSeedMax"}   # controls not judged
 
     # Fewer than 3 seeds: nothing can pass
     val1 = {k: {"seeds": ["0"], "per_seed": {"0": e["per_seed"]["0"]}} for k, e in val.items()}

@@ -160,9 +160,9 @@ Balanced accuracy = ½(`wall_rec_all` + `free_rec_all`). That is `_bal_from` at 
 Measured on VERDICT (400), h51–100, paired by seed (seed s of a method uses the Bh seed-s weights; its pair is Bh_real seed s). A method passes only if all three hold:
 - **(a)** its balanced accuracy beats Bh_real in **all 3 seeds**, **and** the mean paired gain is greater than **2 × the SD (ddof = 1)** of the per-seed gains;
 - **(b)** its hit rate beats Bh_real in **all 3 seeds**;
-- **(c)** its balanced accuracy beats the **stronger E-div-real control** in **all 3 seeds**. The stronger control is whichever of E_div_real_E / E_div_real_Bh has the higher mean-over-seeds VERDICT h51–100 balanced accuracy; it is then compared per seed.
+- **(c)** in **each of the 3 seeds**, its balanced accuracy beats **whichever E-div-real control is higher in that seed**, i.e. max(E_div_real_E, E_div_real_Bh) taken per seed. This is the strict reading, confirmed by the user on 1 Jan 2027; it replaces an earlier draft that picked one control by its mean over seeds.
 
-If several methods pass, the winner is the one with the **largest mean balanced gain** over Bh_real. Every method's results (per-seed gains, mean ± SD, which of a/b/c failed) are reported either way. The rule needs exactly 3 seeds; with fewer, nothing can pass. Code: `evaluate_pass_mark`; output keys `verdicts.methods`, `verdicts.winner`.
+If several methods pass, the winner is the one with the **largest mean balanced gain** over Bh_real. Every method's results (per-seed gains, mean ± SD, which of a/b/c failed) are reported either way. The rule needs exactly 3 seeds; with fewer, nothing can pass. Code: `evaluate_pass_mark`; output keys `verdicts.methods`, `verdicts.winner`, and `verdicts.stronger_e_div_real_per_seed` (which control was higher in each seed).
 
 ### Stage 0 gate
 Runs first: Bh-real on the full TEST split (1,000 episodes) for Bh seed 0. It must reproduce **80.847 / 76.024** (raw / balanced, h1–100) within **±0.1 pp**, or the script writes `stage0_gate.json` and exits with code 3 before any tuning. The Stage 0 result is cached and reused as the TEST `Bh_real` seed-0 entry. Also available on its own: `--stage0_only` / `scripts/run_item1_eval.sh --stage0-only`. `--skip_stage0` is for smoke runs only and is stamped in the output.

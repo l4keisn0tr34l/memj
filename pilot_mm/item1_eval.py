@@ -14,7 +14,7 @@ Components:
   (b) NormBank + Div-MMR (bank-centered L2-cosine Q/K with temperature tau + greedy temporal-stride
       and latent-cosine MMR diversity), both normal and real-only.
   (c) E-div-real control (temporally stratified random real picks, bias = 0) on BOTH E s0-s2
-      and Bh s0-s2 weights; pass mark uses the stronger of the two.
+      and Bh s0-s2 weights; pass mark uses, in each seed, whichever of the two is higher in that seed.
   (d) Prefix-TTT query calibration (closed-form ridge regression shrunk toward I on pre-t0
       self-rollouts strictly inside [0, 499]), both normal and real-only.
   (e) Tape-Bayes zero-training prototype (action-conditioned tape transition + clean real-to-real
@@ -33,8 +33,8 @@ Selection rule (strictly validation-only; test reported alongside, NEVER used to
        (a) bal(X, s) > bal(Bh_real, s) in all 3 seeds, AND mean_s(gain_s) > 2 * SD_s(gain_s) (ddof=1),
            where gain_s = bal(X, s) - bal(Bh_real, s);
        (b) hit_rate(X, s) > hit_rate(Bh_real, s) in all 3 seeds;
-       (c) bal(X, s) > bal(C, s) in all 3 seeds, where C is the stronger E-div-real control, i.e. whichever of
-           E_div_real_E / E_div_real_Bh has the higher mean-over-seeds VERDICT h51-100 balanced accuracy.
+       (c) bal(X, s) > max(bal(E_div_real_E, s), bal(E_div_real_Bh, s)) in all 3 seeds, i.e. in each seed the
+           method must beat whichever E-div-real control is higher IN THAT SEED (strict, per-seed maximum).
      PASS = (a) AND (b) AND (c); it requires exactly 3 seeds (with fewer seeds nothing can pass).
      If several methods pass, the winner is the one with the largest mean balanced gain over Bh_real;
      every method's results are reported either way. bal = 0.5 * (wall_rec + free_rec).
@@ -89,8 +89,8 @@ E_DIV_SEED_BASE = 1000
 PASS_HB = "h51_100"
 PASS_MARK_RULE = (
     "VERDICT h51-100, paired by seed over exactly 3 seeds: (a) bal > Bh_real in all 3 seeds AND mean paired gain > "
-    "2 x SD (ddof=1) of the per-seed gains; (b) hit rate > Bh_real in all 3 seeds; (c) bal > the stronger E-div-real "
-    "control (higher mean VERDICT h51-100 bal of E_div_real_E / E_div_real_Bh) in all 3 seeds. "
+    "2 x SD (ddof=1) of the per-seed gains; (b) hit rate > Bh_real in all 3 seeds; (c) in each of the 3 seeds, bal > "
+    "whichever of E_div_real_E / E_div_real_Bh has the higher bal in that seed (per-seed maximum). "
     "Winner among passing methods: largest mean bal gain over Bh_real."
 )
 CACHE_VERSION = 1
@@ -865,7 +865,7 @@ def evaluate_pass_mark(val_summary: dict[str, dict], seeds: list[str] | None = N
     """Apply the locked pass mark (PASS_MARK_RULE, module docstring) strictly on VERDICT h51-100, paired by seed.
 
     val_summary[name] = _pool_seeds(...) output (needs "per_seed"); seeds = seed labels (default: Bh_real's seeds).
-    Returns {"rule", "seeds", "rule_applicable", "stronger_e_div_real", "methods": {name: {...}}, "winner"}.
+    Returns {"rule", "seeds", "rule_applicable", "stronger_e_div_real_per_seed", "methods": {name: {...}}, "winner"}.
     """
     bal_k, hit_k = f"bal_all_{PASS_HB}", f"set_hit_rate_{PASS_HB}"
     seeds = [str(s) for s in (seeds if seeds is not None else val_summary["Bh_real"]["seeds"])]
@@ -876,8 +876,10 @@ def evaluate_pass_mark(val_summary: dict[str, dict], seeds: list[str] | None = N
 
     bh_bal, bh_hit = per("Bh_real", bal_k), per("Bh_real", hit_k)
     ed = {c: per(c, bal_k) for c in ("E_div_real_E", "E_div_real_Bh")}
-    stronger = "E_div_real_E" if ed["E_div_real_E"].mean() >= ed["E_div_real_Bh"].mean() else "E_div_real_Bh"
-    ctrl = ed[stronger]
+    # (c) per-seed maximum of the two controls (strict reading, user 1 Jan 2027)
+    ctrl = np.maximum(ed["E_div_real_E"], ed["E_div_real_Bh"])
+    stronger = {s: ("E_div_real_E" if e >= b else "E_div_real_Bh")
+                for s, e, b in zip(seeds, ed["E_div_real_E"], ed["E_div_real_Bh"])}
 
     methods = {}
     for name in val_summary:
@@ -895,11 +897,11 @@ def evaluate_pass_mark(val_summary: dict[str, dict], seeds: list[str] | None = N
             "mean_bal_gain_vs_bh_real_pp": float(gain.mean() * 100.0),
             "sd_bal_gain_ddof1_pp": sd * 100.0,
             "per_seed_hit_gain_vs_bh_real_pp": ((x_hit - bh_hit) * 100.0).tolist(),
-            "per_seed_bal_gain_vs_stronger_e_div_real_pp": ((x_bal - ctrl) * 100.0).tolist(),
+            "per_seed_bal_gain_vs_per_seed_max_e_div_real_pp": ((x_bal - ctrl) * 100.0).tolist(),
             "a_bal_beats_bh_real_all_seeds": a_all,
             "a_mean_gain_gt_2sd": a_sig,
             "b_hit_beats_bh_real_all_seeds": b,
-            "c_bal_beats_stronger_e_div_real_all_seeds": c,
+            "c_bal_beats_per_seed_max_e_div_real_all_seeds": c,
             "PASS": bool(applicable and a_all and a_sig and b and c),
         }
     passing = [n for n, v in methods.items() if v["PASS"]]
@@ -908,7 +910,7 @@ def evaluate_pass_mark(val_summary: dict[str, dict], seeds: list[str] | None = N
         "rule": PASS_MARK_RULE,
         "seeds": seeds,
         "rule_applicable": applicable,
-        "stronger_e_div_real": stronger,
+        "stronger_e_div_real_per_seed": stronger,
         "methods": methods,
         "winner": winner,
     }
@@ -961,7 +963,7 @@ def format_pass_table(res: dict[str, Any]) -> str:
         "",
         f"Rule: {vd['rule']}",
         "",
-        f"Stronger E-div-real control: `{vd['stronger_e_div_real']}`. Rule applicable (exactly 3 seeds): `{vd['rule_applicable']}`. "
+        f"Stronger E-div-real control per seed (used for c): `{json.dumps(vd['stronger_e_div_real_per_seed'])}`. Rule applicable (exactly 3 seeds): `{vd['rule_applicable']}`. "
         f"**Winner: `{vd['winner'] or 'none'}`**.",
         "",
         "| Method | Selected Params (TUNE) | Val `h51–100` Hit / Chance (%) | Val `h51–100` Joint Cov (%) | Val `h51–100` Raw / Bal (%) | Bal gain vs Bh_real per seed (pp) | mean ± SD (pp) | **VAL VERDICT** | Test `h51–100` Hit / Chance (%) | Test `h51–100` Raw / Bal (%) | Test `h1–100` Raw / Bal (%) |",
@@ -989,7 +991,7 @@ def format_pass_table(res: dict[str, Any]) -> str:
                 f"FAIL (a all:{'✓' if v['a_bal_beats_bh_real_all_seeds'] else '✗'}, "
                 f"a 2SD:{'✓' if v['a_mean_gain_gt_2sd'] else '✗'}, "
                 f"b hit:{'✓' if v['b_hit_beats_bh_real_all_seeds'] else '✗'}, "
-                f"c Ediv:{'✓' if v['c_bal_beats_stronger_e_div_real_all_seeds'] else '✗'})"
+                f"c Ediv:{'✓' if v['c_bal_beats_per_seed_max_e_div_real_all_seeds'] else '✗'})"
             )
         else:
             gains, ms, v_str = "—", "—", "baseline / control"
