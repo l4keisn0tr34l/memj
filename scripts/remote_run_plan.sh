@@ -29,6 +29,8 @@ GPU_B_48GB_ID="${GPU_B_48GB_ID:-<PLACEHOLDER_GPU_B_48GB_ID_e.g._1>}"
 WORKERS="${WORKERS:-8}"
 # Optional: override Bh s0-s2 VERDICT FR bal SD (in pp) if running gpu_b_screen_s0 before gpu_a finishes Item 1
 BH_VAL_BAL_SD_PP="${BH_VAL_BAL_SD_PP:-}"
+# Judge: always the plateau judge (47k steps), passed explicitly to every evaluation (no cwd-relative fallback)
+JUDGE_PATH="${JUDGE_PATH:-${REMOTE_RUNS_DIR}/judge_plateau/judge.pt}"
 # ============================================================================
 
 STAGE="${1:-}"
@@ -80,6 +82,7 @@ _val_verdict_if_needed() {
     return 0
   fi
   "$PY" -m pilot_mm.val_eval "$run_dir" \
+    --judge "$JUDGE_PATH" \
     --out "$out_dir" \
     --tag "$tag" \
     --data_root "$REMOTE_DATA_DIR" \
@@ -95,7 +98,7 @@ _test_eval_if_needed() {
     echo "[SKIP test_eval] ${out_dir}/${name}.json exists"
     return 0
   fi
-  "$PY" -m pilot_mm.test_eval "$run_dir" --out "$out_dir"
+  "$PY" -m pilot_mm.test_eval "$run_dir" --judge "$JUDGE_PATH" --out "$out_dir"
 }
 
 case "$STAGE" in
@@ -112,6 +115,7 @@ case "$STAGE" in
       --seeds 0 1 2 \
       --runs_root "$REMOTE_RUNS_DIR" \
       --data_root "$REMOTE_DATA_DIR" \
+      --judge "$JUDGE_PATH" \
       --val_split_json "$SPLIT_JSON" \
       --dev cuda \
       --out_dir results/mm_item1 2>&1 | tee logs/remote_gpu_a_item1.log

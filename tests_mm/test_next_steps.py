@@ -280,20 +280,90 @@ def test_item1_methods_causality_and_pass_mark():
     assert (tb.b[:, -1] > 0).all() and (sel_tb[selv_tb] < 80).all()
     assert nb.shape == (R, 1, 1)
 
-    # 5. Locked pass mark logic
-    val_mock = {
-        "Bh_normal": {"mean": {"set_hit_rate_h51_100": 0.11, "bal_all_h51_100": 0.72}},
-        "Bh_real": {"mean": {"set_hit_rate_h51_100": 0.19, "bal_all_h51_100": 0.73}},
-        "E_div_real_E": {"mean": {"set_hit_rate_h51_100": 0.15, "bal_all_h51_100": 0.725}},
-        "E_div_real_Bh": {"mean": {"set_hit_rate_h51_100": 0.15, "bal_all_h51_100": 0.735}},  # stronger E-div-real!
-        "PassMethod": {"mean": {"set_hit_rate_h51_100": 0.22, "bal_all_h51_100": 0.74}},
-        "FailEdiv": {"mean": {"set_hit_rate_h51_100": 0.22, "bal_all_h51_100": 0.732}},      # beats Bh_real but NOT stronger E-div-real
-        "FailHit": {"mean": {"set_hit_rate_h51_100": 0.18, "bal_all_h51_100": 0.75}},        # beats bal but NOT hit rate
+    # 5. Locked pass mark logic: see test_item1_pass_mark_paired_by_seed
+
+
+def _pm_entry(bal, hit):
+    """Fake _pool_seeds entry: per-seed h51-100 balanced accuracy and hit rate for seeds '0', '1', '2'."""
+    seeds = [str(i) for i in range(len(bal))]
+    return {"seeds": seeds, "per_seed": {s: {"bal_all_h51_100": b, "set_hit_rate_h51_100": h}
+                                         for s, b, h in zip(seeds, bal, hit)}}
+
+
+def test_item1_pass_mark_paired_by_seed():
+    """Locked rule (1 Jan 2027): (a) bal > Bh_real all seeds AND mean gain > 2 SD; (b) hit > Bh_real all seeds;
+    (c) bal > stronger E-div-real (by mean) all seeds; winner = largest mean bal gain."""
+    bh = [0.730, 0.740, 0.735]
+    val = {
+        "Bh_normal": _pm_entry([0.72, 0.72, 0.72], [0.1, 0.1, 0.1]),
+        "Bh_real": _pm_entry(bh, [0.19, 0.19, 0.19]),
+        "E_div_real_E": _pm_entry([0.725, 0.735, 0.730], [0.15] * 3),
+        "E_div_real_Bh": _pm_entry([0.733, 0.742, 0.737], [0.15] * 3),   # stronger by mean
+        # gains +1.0, +1.1, +0.9 pp: mean 1.0 > 2 * 0.1 -> PASS
+        "Pass1": _pm_entry([0.740, 0.751, 0.744], [0.22] * 3),
+        # gains +2.0, +2.0, +2.0 pp: SD 0 -> PASS, larger mean gain -> winner
+        "Pass2": _pm_entry([0.750, 0.760, 0.755], [0.20] * 3),
+        # gains +0.1, +2.0, +0.1 pp: mean 0.73 < 2 * 1.10 -> fails (a) 2SD only
+        "FailNoise": _pm_entry([0.731, 0.760, 0.736], [0.22] * 3),
+        # one seed loses to Bh_real -> fails (a) all seeds
+        "FailOneSeed": _pm_entry([0.750, 0.739, 0.755], [0.22] * 3),
+        # bal fine, hit rate ties Bh_real in one seed -> fails (b)
+        "FailHit": _pm_entry([0.750, 0.760, 0.755], [0.22, 0.19, 0.22]),
+        # beats Bh_real clearly but not the stronger E-div-real (E_div_real_Bh) in seed 1 -> fails (c)
+        "FailEdiv": _pm_entry([0.7345, 0.7415, 0.7395], [0.22] * 3),
     }
-    v = evaluate_pass_mark(val_mock)
-    assert v["PassMethod"]["PASS"] is True
-    assert v["FailEdiv"]["PASS"] is False and v["FailEdiv"]["stronger_e_div_real"] == "E_div_real_Bh"
-    assert v["FailHit"]["PASS"] is False
+    v = evaluate_pass_mark(val, ["0", "1", "2"])
+    m = v["methods"]
+    assert v["rule_applicable"] and v["stronger_e_div_real"] == "E_div_real_Bh"
+    assert m["Pass1"]["PASS"] and m["Pass2"]["PASS"]
+    assert v["winner"] == "Pass2"
+    assert not m["FailNoise"]["PASS"] and m["FailNoise"]["a_bal_beats_bh_real_all_seeds"] and not m["FailNoise"]["a_mean_gain_gt_2sd"]
+    assert not m["FailOneSeed"]["PASS"] and not m["FailOneSeed"]["a_bal_beats_bh_real_all_seeds"]
+    assert not m["FailHit"]["PASS"] and not m["FailHit"]["b_hit_beats_bh_real_all_seeds"]
+    assert not m["FailEdiv"]["PASS"] and m["FailEdiv"]["a_mean_gain_gt_2sd"] and not m["FailEdiv"]["c_bal_beats_stronger_e_div_real_all_seeds"]
+    assert set(m) == {"Pass1", "Pass2", "FailNoise", "FailOneSeed", "FailHit", "FailEdiv"}   # controls not judged
+
+    # Fewer than 3 seeds: nothing can pass
+    val1 = {k: {"seeds": ["0"], "per_seed": {"0": e["per_seed"]["0"]}} for k, e in val.items()}
+    v1 = evaluate_pass_mark(val1, ["0"])
+    assert not v1["rule_applicable"] and v1["winner"] is None and not any(x["PASS"] for x in v1["methods"].values())
+
+
+def test_item1_stage0_gate_and_e_div_seed():
+    from pilot_mm.item1_eval import STAGE0_REF, e_div_gen_seed, stage0_check
+    ok = {"tile_all_h1_100": 0.80847 + 0.0009, "wall_rec_all_h1_100": 0.76024 * 2 - 0.86, "free_rec_all_h1_100": 0.86}
+    r = stage0_check(ok)
+    assert r["passed"] and abs(r["got_pp"]["bal_all_h1_100"] - 76.024) < 1e-9
+    bad = dict(ok, tile_all_h1_100=STAGE0_REF["tile_all_h1_100"] - 0.0011)
+    assert not stage0_check(bad)["passed"]
+    assert [e_div_gen_seed(s) for s in ("0", "1", 2)] == [1000, 1001, 1002]
+
+
+def test_item1_part_cache_resume(tmp_path):
+    from pilot_mm.item1_eval import PartCache
+    calls = []
+    c = PartCache(str(tmp_path / "parts"), {"code_sha256": "x", "dev": "cpu"})
+    f = {"split": "test", "label": "Bh_real", "seed": "0", "params": {"mu": 50.0}}
+    r1 = c.run(f, lambda: calls.append(1) or {"metrics": {"a": 1.0, "b": float("nan")}})
+    r2 = PartCache(str(tmp_path / "parts"), {"code_sha256": "x", "dev": "cpu"}).run(f, lambda: calls.append(2) or {})
+    assert calls == [1] and r2["metrics"]["a"] == 1.0
+    PartCache(str(tmp_path / "parts"), {"code_sha256": "y", "dev": "cpu"}).run(f, lambda: calls.append(3) or {})
+    c.run(dict(f, seed="1"), lambda: calls.append(4) or {})
+    assert calls == [1, 3, 4]
+    assert not list((tmp_path / "parts").glob("*.tmp"))
+
+
+def test_item1_tape_bayes_bf16_scores():
+    """Quantile crash fix: bf16 scores (as produced under CUDA autocast) must be accepted."""
+    R, T, dq = 2, 100, 64
+    key = torch.randn(R, T, dq)
+    cand = torch.zeros(R, T, dtype=torch.bool)
+    cand[:, :80] = True
+    sc = _normbank_scores(torch.randn(R, dq), key, cand, tau=0.1).to(torch.bfloat16)
+    H_norm = torch.nn.functional.normalize(torch.randn(R, T, 256), dim=-1)
+    tb = TapeBayesTracker(key, torch.randint(0, 6, (R, T)), torch.tensor([80, 80]), tau_m=0.1)
+    sel, selv, bias, _ = tb.step(torch.tensor([1, 2]), sc, cand, H_norm, k=8, delta_min=6)
+    assert bias.dtype == torch.float32 and (sel[selv] < 80).all()
 
 
 def test_val_tune_verdict_split_strictly_disjoint():

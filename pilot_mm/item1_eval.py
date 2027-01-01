@@ -20,24 +20,48 @@ Components:
   (e) Tape-Bayes zero-training prototype (action-conditioned tape transition + clean real-to-real
       topological loop-jump graph + off-map/null state; zero pose, zero simulator labels).
 
-Selection rule (strictly validation-only; test reported alongside, NEVER used to choose):
-  1. Hyperparameters for (b), (d), (e) are selected on validation h51-100 FR balanced accuracy
-     (tie-breaking on h51-100 selected-set hit rate).
-  2. Locked pass mark (validation h51-100):
-       hit_rate(method) > hit_rate(Bh_real)
-       AND fr_bal(method) > fr_bal(Bh_real)
-       AND fr_bal(method) > max(fr_bal(E_div_real_E), fr_bal(E_div_real_Bh)).
+Stage 0 (gate, runs FIRST): Bh-real (real-only free-run) on the full TEST split for Bh seed 0 must reproduce the
+official pilot number results/mm_test/mm_Bh_s0.json (freerun_real_only, all 1,000 episodes, h1-100):
+raw 80.847 % and balanced 76.024 %, each within 0.1 pp. Otherwise the script writes stage0_gate.json and STOPS
+(exit code 3) before any tuning. The Stage 0 result is cached and reused as the TEST Bh_real seed-0 entry.
 
-Usage:
-  python -m pilot_mm.item1_eval --seeds 0 1 2 --dev cuda --out_dir results/mm_item1
-  CUDA_VISIBLE_DEVICES="" python -m pilot_mm.item1_eval --seeds 0 --n_val 2 --n_test 2 --fast_grid --dev cpu --out_dir /tmp/item1_smoke
+Selection rule (strictly validation-only; test reported alongside, NEVER used to choose):
+  1. Hyperparameters for (b), (d), (e) are selected on TUNE (100 val trajectories) by h51-100 FR balanced
+     accuracy, mean over seeds (tie-breaking on h51-100 selected-set hit rate).
+  2. Locked pass mark (fixed 1 Jan 2027, before any results), on VERDICT (400 val trajectories), h51-100,
+     Bh s0-s2 paired by seed (seed s of a method uses the Bh seed-s weights; Bh_real seed s is its pair):
+       (a) bal(X, s) > bal(Bh_real, s) in all 3 seeds, AND mean_s(gain_s) > 2 * SD_s(gain_s) (ddof=1),
+           where gain_s = bal(X, s) - bal(Bh_real, s);
+       (b) hit_rate(X, s) > hit_rate(Bh_real, s) in all 3 seeds;
+       (c) bal(X, s) > bal(C, s) in all 3 seeds, where C is the stronger E-div-real control, i.e. whichever of
+           E_div_real_E / E_div_real_Bh has the higher mean-over-seeds VERDICT h51-100 balanced accuracy.
+     PASS = (a) AND (b) AND (c); it requires exactly 3 seeds (with fewer seeds nothing can pass).
+     If several methods pass, the winner is the one with the largest mean balanced gain over Bh_real;
+     every method's results are reported either way. bal = 0.5 * (wall_rec + free_rec).
+
+E-div-real random picks use a fixed, seed-dependent generator seed: E_DIV_SEED_BASE + training seed
+(= 1000 + s; the same for the E and Bh weights of one seed, so the two controls are paired). Logged in the output.
+
+Resume: every (split, method, config, seed) evaluation is written to <out_dir>/parts/ as soon as it finishes
+(atomic write), keyed by a signature of everything that determines it (code sha, checkpoint, judge, episodes,
+method, params, generator seed, device, batch size). A rerun with the same arguments skips finished parts.
+
+Usage (the judge must be given explicitly: the plateau judge, runs_mm/judge_plateau/judge.pt):
+  python -m pilot_mm.item1_eval --seeds 0 1 2 --dev cuda --out_dir results/mm_item1 \
+      --runs_root /home/aarnav/attjep/runs_mm --judge /home/aarnav/attjep/runs_mm/judge_plateau/judge.pt
+  python -m pilot_mm.item1_eval ... --stage0_only            # gate only (about 9 min on the 3060 Ti)
+  CUDA_VISIBLE_DEVICES="" python -m pilot_mm.item1_eval --seeds 0 --n_tune 2 --n_verdict 2 --n_test 2 \
+      --fast_grid --skip_stage0 --dev cpu --out_dir /tmp/item1_smoke \
+      --runs_root /home/aarnav/attjep/runs_mm --judge /home/aarnav/attjep/runs_mm/judge_plateau/judge.pt
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
+import sys
 import time
 from typing import Any
 
@@ -51,12 +75,29 @@ from .evaluate import HBINS, HORIZON, T0S, _acc_add, _class_add, _finish, _traj_
 from .judge import Judge
 from .models import DM, MMWorldModel
 from .oracle import seen_age_freerun
-from .test_eval import selected_judge_path
 from .val_split import DEFAULT_SPLIT_PATH, make_or_load_val_split
 
 # Strictly causal pre-t0 calibration starts inside [0, 499]: max frame accessed is 380 + 99 = 479 < 500
 PREFIX_TTT_T_CALS = (200, 260, 320, 380)
 PREFIX_TTT_HORIZON = 100
+
+# Stage 0 gate: official Bh s0 real-only TEST free-run, all 1,000 episodes, h1-100 (results/mm_test/mm_Bh_s0.json)
+STAGE0_REF = {"tile_all_h1_100": 0.80847, "bal_all_h1_100": 0.76024}
+STAGE0_TOL_PP = 0.1
+# E-div-real generator seed = E_DIV_SEED_BASE + training seed (fixed, logged; same for E and Bh weights of a seed)
+E_DIV_SEED_BASE = 1000
+PASS_HB = "h51_100"
+PASS_MARK_RULE = (
+    "VERDICT h51-100, paired by seed over exactly 3 seeds: (a) bal > Bh_real in all 3 seeds AND mean paired gain > "
+    "2 x SD (ddof=1) of the per-seed gains; (b) hit rate > Bh_real in all 3 seeds; (c) bal > the stronger E-div-real "
+    "control (higher mean VERDICT h51-100 bal of E_div_real_E / E_div_real_Bh) in all 3 seeds. "
+    "Winner among passing methods: largest mean bal gain over Bh_real."
+)
+CACHE_VERSION = 1
+
+
+def e_div_gen_seed(seed) -> int:
+    return E_DIV_SEED_BASE + int(seed)
 
 DEFAULT_GRIDS = {
     "normbank_tau": [0.05, 0.10, 0.20],
@@ -114,8 +155,10 @@ def _bal_from(m: dict, hb: str) -> float:
     return 0.5 * (wr + fr)
 
 
-def _load_model(run_dir: str, dev: torch.device):
+def _load_model(run_dir: str, dev: torch.device, manifest_sha: str | None = None):
     ck = torch.load(os.path.join(run_dir, "ckpt_final.pt"), map_location=dev, weights_only=False)
+    if manifest_sha is not None:
+        assert ck.get("manifest") in (None, manifest_sha), f"{run_dir}: checkpoint manifest != data manifest"
     meta_p = os.path.join(run_dir, "meta.json")
     meta = json.load(open(meta_p)) if os.path.exists(meta_p) else {}
     name = os.path.basename(run_dir.rstrip("/"))
@@ -127,8 +170,10 @@ def _load_model(run_dir: str, dev: torch.device):
     return m, variant, name
 
 
-def _load_judge(jpath: str, dev: torch.device) -> tuple[Judge, dict]:
+def _load_judge(jpath: str, dev: torch.device, manifest_sha: str | None = None) -> tuple[Judge, dict]:
     jk = torch.load(jpath, map_location=dev, weights_only=False)
+    if manifest_sha is not None:
+        assert jk.get("manifest") == manifest_sha, f"{jpath}: judge manifest != data manifest"
     judge = Judge().to(dev).eval()
     judge.load_state_dict(jk["model"])
     for p in judge.parameters():
@@ -204,7 +249,7 @@ def _log_weight_bias(vals: torch.Tensor, selv: torch.Tensor, k: int) -> torch.Te
 
 def _select_topk_from_scores(scores: torch.Tensor, cand: torch.Tensor, k: int = 8):
     """scores [R, T], cand [R, T] bool -> sel [R, 1, k], selv [R, 1, k], bias [R, 1, k]."""
-    sc = scores.masked_fill(~cand, float("-inf"))
+    sc = scores.float().masked_fill(~cand, float("-inf"))
     vals, sel = sc.topk(k, dim=-1)
     selv = torch.isfinite(vals)
     sel = torch.where(selv, sel, torch.full_like(sel, -1))
@@ -225,6 +270,7 @@ def _select_div_mmr(
     scores: [R, T] float, cand: [R, T] bool, H_norm: [R, T, DZ] L2-normalized latents.
     Returns sel [R, 1, k], selv [R, 1, k], bias [R, 1, k].
     """
+    scores = scores.float()
     R, T = scores.shape
     dev = scores.device
     t_idx = torch.arange(T, device=dev)
@@ -266,7 +312,7 @@ def _select_div_mmr(
                 avail[rr[valid_m], best_j[valid_m]] = False
             if lambda_div > 0.0:
                 chosen_h = H_norm[rr, best_j.clamp(min=0)]                 # [R, DZ]
-                sim = torch.einsum("rd,rtd->rt", chosen_h, H_norm)         # [R, T]
+                sim = torch.einsum("rd,rtd->rt", chosen_h, H_norm).float()  # [R, T]
                 max_sim = torch.where(valid_m[:, None], torch.maximum(max_sim, sim), max_sim)
 
     selv = sel >= 0
@@ -305,7 +351,7 @@ def _normbank_scores(q: torch.Tensor, key: torch.Tensor, cand: torch.Tensor, tau
     k_c = key - k_mean
     q_hat = F.normalize(q, dim=-1, eps=1e-6)                                # [R, dq]
     k_hat = F.normalize(k_c, dim=-1, eps=1e-6)                              # [R, T, dq]
-    return torch.einsum("rd,rtd->rt", q_hat, k_hat) / tau
+    return torch.einsum("rd,rtd->rt", q_hat, k_hat).float() / tau
 
 
 @torch.no_grad()
@@ -356,7 +402,7 @@ def _fit_prefix_ttt(
             cand = j <= (s - 1 - pred.W)[:, None]
             if real_only:
                 cand = cand & (j <= (t0 - 1)[:, None])
-            scores = torch.einsum("rd,rtd->rt", q_fr, k_fr) / math.sqrt(dq)
+            scores = torch.einsum("rd,rtd->rt", q_fr, k_fr).float() / math.sqrt(dq)
             sel, selv, bias = _select_topk_from_scores(scores, cand, pred.k)
             h = _features_with_custom_mem(pred, H, Ar, Pr, ti, sel, selv, bias)
             H[rr, s] = model.head(h).float()
@@ -450,6 +496,7 @@ class TapeBayesTracker:
         delta_min: int = 6,
     ):
         """Propagate belief by exact action a_prev [R], fuse content likelihood scores_norm [R, T], pick top-k."""
+        scores_norm = scores_norm.float()
         R, T = scores_norm.shape
         dev = self.dev
         eps = 1e-12
@@ -499,7 +546,7 @@ class TapeBayesTracker:
         null_score = torch.empty((R,), device=dev, dtype=torch.float32)
         for r in range(R):
             vr = scores_norm[r, cand_real[r]]
-            null_score[r] = torch.quantile(vr, self.null_q) if vr.numel() > 0 else 0.0
+            null_score[r] = torch.quantile(vr.float(), self.null_q) if vr.numel() > 0 else 0.0
 
         log_post_real = torch.log(prior[:, :T].clamp(min=eps)) + self.gamma * scores_norm
         log_post_real = log_post_real.masked_fill(~cand_real, float("-inf"))
@@ -632,7 +679,7 @@ def evaluate_method(
                 else:
                     q_fr, k_fr = _content_qk(pred, H, Ar, ti)
                     if method == "baseline":
-                        scores = torch.einsum("rd,rtd->rt", q_fr, k_fr) / math.sqrt(pred.dq)
+                        scores = torch.einsum("rd,rtd->rt", q_fr, k_fr).float() / math.sqrt(pred.dq)
                         sel, selv, bias = _select_topk_from_scores(scores, cand, k)
                     elif method == "normbank_div_mmr":
                         scores = _normbank_scores(q_fr, k_fr, cand, tau=float(params.get("tau", 0.10)))
@@ -645,8 +692,8 @@ def evaluate_method(
                         bucket = "all" if "all" in ttt_cal else ("early" if i < 25 else "late")
                         Wc, bc = ttt_cal[bucket]
                         Wb, bb = Wc[rows], bc[rows]                         # [R, dq, dq], [R, dq]
-                        q_corr = torch.einsum("rij,rj->ri", Wb, q_fr) + bb
-                        scores = torch.einsum("rd,rtd->rt", q_corr, k_fr) / math.sqrt(pred.dq)
+                        q_corr = torch.einsum("rij,rj->ri", Wb, q_fr).float() + bb
+                        scores = torch.einsum("rd,rtd->rt", q_corr, k_fr).float() / math.sqrt(pred.dq)
                         sel, selv, bias = _select_topk_from_scores(scores, cand, k)
                     elif method == "tape_bayes":
                         scores = _normbank_scores(q_fr, k_fr, cand_real, tau=float(params.get("tau", 0.10)))
@@ -660,7 +707,7 @@ def evaluate_method(
                     # Optional anatomy measurements on full rollouts (always on baseline Bh)
                     if collect_anatomy:
                         q_tf, _ = _content_qk(pred, Hreal[rows], Ar, ti)
-                        raw_sc = torch.einsum("rd,rtd->rt", q_fr, k_fr) / math.sqrt(pred.dq)
+                        raw_sc = torch.einsum("rd,rtd->rt", q_fr, k_fr).float() / math.sqrt(pred.dq)
                         qn_tf = q_tf.norm(dim=-1).cpu().numpy()
                         qn_fr = q_fr.norm(dim=-1).cpu().numpy()
                         sel_np = sel[:, 0].cpu().numpy()
@@ -814,39 +861,57 @@ def _pool_seeds(per_seed: dict[str, dict]) -> dict[str, Any]:
     return {"seeds": seeds, "mean": mean_d, "std_ddof1": std_d, "per_seed": {s: per_seed[s]["metrics"] for s in seeds}}
 
 
-def evaluate_pass_mark(val_summary: dict[str, dict]) -> dict[str, Any]:
-    """Apply the locked pass mark strictly on validation h51-100.
+def evaluate_pass_mark(val_summary: dict[str, dict], seeds: list[str] | None = None) -> dict[str, Any]:
+    """Apply the locked pass mark (PASS_MARK_RULE, module docstring) strictly on VERDICT h51-100, paired by seed.
 
-    PASS iff:
-      hit_rate(X) > hit_rate(Bh_real)
-      AND fr_bal(X) > fr_bal(Bh_real)
-      AND fr_bal(X) > max(fr_bal(E_div_real_E), fr_bal(E_div_real_Bh)).
+    val_summary[name] = _pool_seeds(...) output (needs "per_seed"); seeds = seed labels (default: Bh_real's seeds).
+    Returns {"rule", "seeds", "rule_applicable", "stronger_e_div_real", "methods": {name: {...}}, "winner"}.
     """
-    bh_r = val_summary["Bh_real"]["mean"]
-    ed_e = val_summary["E_div_real_E"]["mean"]["bal_all_h51_100"]
-    ed_bh = val_summary["E_div_real_Bh"]["mean"]["bal_all_h51_100"]
-    stronger_ed = max(ed_e, ed_bh)
-    stronger_ed_lbl = "E_div_real_E" if ed_e >= ed_bh else "E_div_real_Bh"
+    bal_k, hit_k = f"bal_all_{PASS_HB}", f"set_hit_rate_{PASS_HB}"
+    seeds = [str(s) for s in (seeds if seeds is not None else val_summary["Bh_real"]["seeds"])]
+    applicable = len(seeds) == 3
 
-    verdicts = {}
-    for name, entry in val_summary.items():
+    def per(name: str, key: str) -> np.ndarray:
+        return np.array([val_summary[name]["per_seed"][s][key] for s in seeds], dtype=np.float64)
+
+    bh_bal, bh_hit = per("Bh_real", bal_k), per("Bh_real", hit_k)
+    ed = {c: per(c, bal_k) for c in ("E_div_real_E", "E_div_real_Bh")}
+    stronger = "E_div_real_E" if ed["E_div_real_E"].mean() >= ed["E_div_real_Bh"].mean() else "E_div_real_Bh"
+    ctrl = ed[stronger]
+
+    methods = {}
+    for name in val_summary:
         if name in ("Bh_normal", "Bh_real", "E_div_real_E", "E_div_real_Bh"):
             continue
-        m = entry["mean"]
-        c_hit = m["set_hit_rate_h51_100"] > bh_r["set_hit_rate_h51_100"]
-        c_bal_bh = m["bal_all_h51_100"] > bh_r["bal_all_h51_100"]
-        c_bal_ed = m["bal_all_h51_100"] > stronger_ed
-        verdicts[name] = {
-            "beats_bh_real_hit": bool(c_hit),
-            "beats_bh_real_bal": bool(c_bal_bh),
-            "beats_stronger_e_div_real_bal": bool(c_bal_ed),
-            "stronger_e_div_real": stronger_ed_lbl,
-            "delta_hit_vs_bh_real_pp": (m["set_hit_rate_h51_100"] - bh_r["set_hit_rate_h51_100"]) * 100.0,
-            "delta_bal_vs_bh_real_pp": (m["bal_all_h51_100"] - bh_r["bal_all_h51_100"]) * 100.0,
-            "delta_bal_vs_stronger_ed_pp": (m["bal_all_h51_100"] - stronger_ed) * 100.0,
-            "PASS": bool(c_hit and c_bal_bh and c_bal_ed),
+        x_bal, x_hit = per(name, bal_k), per(name, hit_k)
+        gain = x_bal - bh_bal
+        sd = float(np.std(gain, ddof=1)) if len(gain) > 1 else float("nan")
+        a_all = bool((gain > 0).all())
+        a_sig = bool(len(gain) > 1 and gain.mean() > 2.0 * sd)
+        b = bool((x_hit > bh_hit).all())
+        c = bool((x_bal > ctrl).all())
+        methods[name] = {
+            "per_seed_bal_gain_vs_bh_real_pp": (gain * 100.0).tolist(),
+            "mean_bal_gain_vs_bh_real_pp": float(gain.mean() * 100.0),
+            "sd_bal_gain_ddof1_pp": sd * 100.0,
+            "per_seed_hit_gain_vs_bh_real_pp": ((x_hit - bh_hit) * 100.0).tolist(),
+            "per_seed_bal_gain_vs_stronger_e_div_real_pp": ((x_bal - ctrl) * 100.0).tolist(),
+            "a_bal_beats_bh_real_all_seeds": a_all,
+            "a_mean_gain_gt_2sd": a_sig,
+            "b_hit_beats_bh_real_all_seeds": b,
+            "c_bal_beats_stronger_e_div_real_all_seeds": c,
+            "PASS": bool(applicable and a_all and a_sig and b and c),
         }
-    return verdicts
+    passing = [n for n, v in methods.items() if v["PASS"]]
+    winner = max(passing, key=lambda n: methods[n]["mean_bal_gain_vs_bh_real_pp"]) if passing else None
+    return {
+        "rule": PASS_MARK_RULE,
+        "seeds": seeds,
+        "rule_applicable": applicable,
+        "stronger_e_div_real": stronger,
+        "methods": methods,
+        "winner": winner,
+    }
 
 
 def format_pass_table(res: dict[str, Any]) -> str:
@@ -856,9 +921,20 @@ def format_pass_table(res: dict[str, Any]) -> str:
         "",
         f"Seeds: `{res['seeds']}` | Disjoint Val split (`{res.get('val_split_path', 'inline')}`, sha256 `{str(res.get('val_split_sha256', ''))[:12]}`): "
         f"**TUNE = `{res['n_tune']}`** (hyperparameter choice ONLY), **VERDICT = `{res['n_verdict']}`** (pass/fail verdict & baselines ONLY) | "
-        f"Test episodes: `{res['n_test']}` (reported alongside, NEVER used to choose).",
+        f"Test episodes: `{res['n_test']}` (reported alongside, NEVER used to choose). Judge: `{res['judge']['path']}` ({res['judge']['steps']} steps).",
         "",
     ]
+    s0 = res.get("stage0")
+    if s0:
+        lines += [
+            f"**Stage 0 gate:** {'PASSED' if s0['passed'] else 'FAILED'} — Bh-real TEST s0 h1–100 raw {s0['got_pp']['tile_all_h1_100']:.3f} % "
+            f"(ref {s0['ref_pp']['tile_all_h1_100']:.3f}), balanced {s0['got_pp']['bal_all_h1_100']:.3f} % (ref {s0['ref_pp']['bal_all_h1_100']:.3f}), "
+            f"tolerance ±{s0['tol_pp']} pp.",
+            "",
+        ]
+    elif res.get("stage0_skipped"):
+        lines += ["**Stage 0 gate: SKIPPED (--skip_stage0, debug/smoke only).**", ""]
+    lines += [f"E-div-real generator seeds: `{json.dumps(res.get('e_div_real_gen_seeds', {}))}`.", ""]
     if "anatomy_val" in res and res["anatomy_val"]:
         lines += [
             "## (a) VERDICT-Split Anatomy Re-Measure (`Bh` normal, averaged over seeds)",
@@ -879,15 +955,20 @@ def format_pass_table(res: dict[str, Any]) -> str:
             lines.append(f"\nGlobal `h 51–100` mean-shift logit bias `(E[k_imag] − E[k_real]) · E[q_fr] / √dq = {gb:+.3f}`.")
         lines.append("")
 
+    vd = res["verdicts"]
     lines += [
-        "## Pass/Fail Table (Locked Pass Mark on **Validation `h 51–100`**: beat `Bh_real` on hit rate AND FR bal, AND beat stronger `E-div-real` on FR bal)",
+        "## Pass/Fail Table (locked pass mark on **VERDICT `h 51–100`**, paired by seed)",
         "",
-        "| Method | Val Selected Params | Val `h51–100` Hit / Chance (%) | Val `h51–100` Joint Cov (%) | Val `h51–100` Raw / Bal (%) | **VAL VERDICT** | Test `h51–100` Hit / Chance (%) | Test `h51–100` Raw / Bal (%) | Test `h1–100` Raw / Bal (%) |",
-        "|---|---|---:|---:|---:|---|---:|---:|---:|",
+        f"Rule: {vd['rule']}",
+        "",
+        f"Stronger E-div-real control: `{vd['stronger_e_div_real']}`. Rule applicable (exactly 3 seeds): `{vd['rule_applicable']}`. "
+        f"**Winner: `{vd['winner'] or 'none'}`**.",
+        "",
+        "| Method | Selected Params (TUNE) | Val `h51–100` Hit / Chance (%) | Val `h51–100` Joint Cov (%) | Val `h51–100` Raw / Bal (%) | Bal gain vs Bh_real per seed (pp) | mean ± SD (pp) | **VAL VERDICT** | Test `h51–100` Hit / Chance (%) | Test `h51–100` Raw / Bal (%) | Test `h1–100` Raw / Bal (%) |",
+        "|---|---|---:|---:|---:|---|---:|---|---:|---:|---:|",
     ]
     val_s = res["val"]
     test_s = res["test"]
-    verdicts = res["verdicts"]
     order = [
         "Bh_normal", "Bh_real", "E_div_real_E", "E_div_real_Bh",
         "NormBank_DivMMR_normal", "NormBank_DivMMR_real",
@@ -899,22 +980,25 @@ def format_pass_table(res: dict[str, Any]) -> str:
             continue
         vm = val_s[name]["mean"]
         tm = test_s[name]["mean"]
-        p_str = json.dumps(res["selected_params"].get(name, {})) if name in res["selected_params"] else "—"
-        if name in verdicts:
-            v = verdicts[name]
-            v_str = "**PASS**" if v["PASS"] else (
-                f"FAIL (hit:{'✓' if v['beats_bh_real_hit'] else '✗'}, "
-                f"bal>Bh:{'✓' if v['beats_bh_real_bal'] else '✗'}, "
-                f"bal>Ediv:{'✓' if v['beats_stronger_e_div_real_bal'] else '✗'})"
+        p_str = json.dumps(res["selected_params"][name]) if name in res["selected_params"] else "—"
+        if name in vd["methods"]:
+            v = vd["methods"][name]
+            gains = ", ".join(f"{g:+.2f}" for g in v["per_seed_bal_gain_vs_bh_real_pp"])
+            ms = f"{v['mean_bal_gain_vs_bh_real_pp']:+.2f} ± {v['sd_bal_gain_ddof1_pp']:.2f}"
+            v_str = ("**PASS**" + (" (winner)" if name == vd["winner"] else "")) if v["PASS"] else (
+                f"FAIL (a all:{'✓' if v['a_bal_beats_bh_real_all_seeds'] else '✗'}, "
+                f"a 2SD:{'✓' if v['a_mean_gain_gt_2sd'] else '✗'}, "
+                f"b hit:{'✓' if v['b_hit_beats_bh_real_all_seeds'] else '✗'}, "
+                f"c Ediv:{'✓' if v['c_bal_beats_stronger_e_div_real_all_seeds'] else '✗'})"
             )
         else:
-            v_str = "baseline / control"
+            gains, ms, v_str = "—", "—", "baseline / control"
         lines.append(
             f"| {name} | `{p_str}` | "
             f"{vm['set_hit_rate_h51_100']*100:.1f} / {vm['chance_hit_rate_h51_100']*100:.1f} | "
             f"{vm['retr_joint_cov_h51_100']*100:.1f} | "
             f"{vm['tile_all_h51_100']*100:.2f} / {vm['bal_all_h51_100']*100:.2f} | "
-            f"{v_str} | "
+            f"{gains} | {ms} | {v_str} | "
             f"{tm['set_hit_rate_h51_100']*100:.1f} / {tm['chance_hit_rate_h51_100']*100:.1f} | "
             f"{tm['tile_all_h51_100']*100:.2f} / {tm['bal_all_h51_100']*100:.2f} | "
             f"{tm['tile_all_h1_100']*100:.2f} / {tm['bal_all_h1_100']*100:.2f} |"
@@ -939,32 +1023,108 @@ def format_pass_table(res: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# ------------------------------------------------------------------ resumable per-part cache
+def _sha256_file(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _names_sha(names: list[str]) -> str:
+    return hashlib.sha256(json.dumps(list(names)).encode()).hexdigest()
+
+
+class PartCache:
+    """One JSON per finished (split, label, seed, config) evaluation in <out_dir>/parts/, written atomically.
+
+    A part is reused only if its stored signature equals the requested one (code sha, checkpoint, judge, episodes,
+    method, params, generator seed, anatomy flag, device type, batch size, T0S, horizon); otherwise it is recomputed.
+    """
+
+    def __init__(self, root: str, common: dict[str, Any]):
+        self.root = root
+        self.common = common
+        os.makedirs(root, exist_ok=True)
+
+    def run(self, fields: dict[str, Any], fn) -> dict[str, Any]:
+        sig = {**self.common, **fields}
+        h = hashlib.sha256(json.dumps(sig, sort_keys=True, default=str).encode()).hexdigest()[:16]
+        path = os.path.join(self.root, f"{fields['split']}__{fields['label']}__s{fields['seed']}__{h}.json")
+        if os.path.exists(path):
+            try:
+                d = json.load(open(path))
+                if d.get("signature") == json.loads(json.dumps(sig, sort_keys=True, default=str)):
+                    print(f"[resume] skip {os.path.basename(path)}", flush=True)
+                    return d["result"]
+            except (json.JSONDecodeError, KeyError):
+                pass
+        t = time.time()
+        res = fn()
+        with open(path + ".tmp", "w") as f:
+            json.dump({"signature": sig, "minutes": (time.time() - t) / 60.0,
+                       "finished": time.strftime("%Y-%m-%d %H:%M:%S %z"), "result": res}, f, default=str)
+        os.replace(path + ".tmp", path)
+        print(f"[part] done {os.path.basename(path)} ({(time.time() - t) / 60:.1f} min)", flush=True)
+        return res
+
+
+class _Split:
+    def __init__(self, name: str, names: list[str], data_split: str, data_root: str):
+        self.name, self.names = name, list(names)
+        self.sha = _names_sha(self.names)
+        self.data = ds.TrajData(self.names, data_split, root=data_root, with_oracle=False)
+        self.lab = ds.load_labels(self.names, data_split, root=data_root, keys=("vis", "layout", "targets_pos", "targets_vec"))
+        self.idx = list(range(len(self.names)))
+
+
+def _eval_seeds(
+    cache: PartCache, sp: _Split, label: str, models: dict[str, tuple[MMWorldModel, str]], judge: Judge,
+    dev: torch.device, method: str, real_only: bool, params: dict[str, Any], bs_traj: int, collect_anatomy: bool = False,
+) -> dict[str, dict]:
+    """Evaluate one method/config for every seed, each seed cached as its own part."""
+    out = {}
+    for s, (m, ck_path) in models.items():
+        gs = e_div_gen_seed(s) if method == "e_div_real" else 0
+        fields = {
+            "split": sp.name, "names_sha256": sp.sha, "n_episodes": len(sp.names), "label": label, "method": method,
+            "real_only": bool(real_only), "params": params, "seed": str(s), "ckpt": ck_path, "gen_seed": gs,
+            "collect_anatomy": bool(collect_anatomy),
+        }
+        out[s] = cache.run(fields, lambda m=m, gs=gs: evaluate_method(
+            m, judge, sp.data, sp.lab, sp.idx, dev, method, real_only=real_only, params=params,
+            bs_traj=bs_traj, gen_seed=gs, collect_anatomy=collect_anatomy))
+    return out
+
+
 def _tune_on_val(
-    models_bh: dict[str, MMWorldModel],
-    judge: Judge,
-    val_data: ds.TrajData,
-    val_lab: dict,
-    val_idx: list[int],
-    dev: torch.device,
-    method: str,
-    real_only: bool,
-    grid: list[dict[str, Any]],
-    bs_traj: int,
+    cache: PartCache, sp: _Split, label: str, models_bh: dict[str, tuple[MMWorldModel, str]], judge: Judge,
+    dev: torch.device, method: str, real_only: bool, grid: list[dict[str, Any]], bs_traj: int,
 ) -> tuple[dict[str, Any], dict[str, Any], list[dict[str, Any]]]:
-    """Select best hyperparameters strictly on validation h51-100 FR balanced accuracy (tie-break hit rate)."""
+    """Select best hyperparameters strictly on TUNE h51-100 FR balanced accuracy (seed mean; tie-break hit rate)."""
     best_cfg, best_pool, best_key = None, None, (-1e9, -1e9)
     log = []
     for cfg in grid:
-        per_s = {
-            s: evaluate_method(m, judge, val_data, val_lab, val_idx, dev, method, real_only=real_only, params=cfg, bs_traj=bs_traj)
-            for s, m in models_bh.items()
-        }
-        pool = _pool_seeds(per_s)
+        pool = _pool_seeds(_eval_seeds(cache, sp, label, models_bh, judge, dev, method, real_only, cfg, bs_traj))
         key = (pool["mean"]["bal_all_h51_100"], pool["mean"]["set_hit_rate_h51_100"])
-        log.append({"params": cfg, "val_h51_100_bal": key[0], "val_h51_100_hit": key[1]})
+        log.append({"params": cfg, "tune_h51_100_bal": key[0], "tune_h51_100_hit": key[1]})
         if key > best_key:
             best_key, best_cfg, best_pool = key, cfg, pool
     return best_cfg, best_pool, log
+
+
+def stage0_check(metrics: dict[str, float]) -> dict[str, Any]:
+    """Compare Bh-real TEST s0 h1-100 raw / balanced accuracy with the official pilot number (±STAGE0_TOL_PP)."""
+    got = {"tile_all_h1_100": metrics["tile_all_h1_100"], "bal_all_h1_100": _bal_from(metrics, "h1_100")}
+    diff = {k: (got[k] - STAGE0_REF[k]) * 100.0 for k in STAGE0_REF}
+    return {
+        "ref_pp": {k: v * 100.0 for k, v in STAGE0_REF.items()},
+        "got_pp": {k: v * 100.0 for k, v in got.items()},
+        "diff_pp": diff,
+        "tol_pp": STAGE0_TOL_PP,
+        "passed": bool(all(abs(d) <= STAGE0_TOL_PP for d in diff.values())),
+    }
 
 
 def main():
@@ -972,7 +1132,7 @@ def main():
     ap.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     ap.add_argument("--runs_root", default="runs_mm")
     ap.add_argument("--data_root", default=ds.ROOT)
-    ap.add_argument("--judge", default=None)
+    ap.add_argument("--judge", required=True, help="judge checkpoint; must be the plateau judge runs_mm/judge_plateau/judge.pt")
     ap.add_argument("--val_split_json", default=DEFAULT_SPLIT_PATH,
                     help="frozen disjoint TUNE (100) / VERDICT (400) split JSON (auto-created if absent)")
     ap.add_argument("--n_tune", type=int, default=None, help="debug/smoke only: cap TUNE trajectories")
@@ -980,14 +1140,17 @@ def main():
     ap.add_argument("--n_test", type=int, default=None, help="default None = all 1000 eval trajs")
     ap.add_argument("--bs_traj", type=int, default=8)
     ap.add_argument("--fast_grid", action="store_true", help="1-point grid for CPU smoke tests only")
+    ap.add_argument("--stage0_only", action="store_true", help="run only the Stage 0 gate, then exit")
+    ap.add_argument("--skip_stage0", action="store_true", help="debug/smoke only: skip the Stage 0 gate")
     ap.add_argument("--dev", default="cuda")
     ap.add_argument("--out_dir", default="results/mm_item1")
     args = ap.parse_args()
+    assert not (args.stage0_only and args.skip_stage0)
 
     t_start = time.time()
     dev = torch.device(args.dev)
     if dev.type == "cpu":
-        torch.set_num_threads(4)
+        torch.set_num_threads(int(os.environ.get("OMP_NUM_THREADS", 4)))
 
     grids = FAST_GRIDS if args.fast_grid else DEFAULT_GRIDS
     man_path = os.path.join(args.data_root, "manifest.json")
@@ -998,34 +1161,67 @@ def main():
     assert not (set(tune_names) & set(verdict_names)), "TUNE and VERDICT must be strictly disjoint!"
     test_names = man["eval"][:args.n_test] if args.n_test else man["eval"]
 
-    tune_data = ds.TrajData(tune_names, "val", root=args.data_root, with_oracle=False)
-    tune_lab = ds.load_labels(tune_names, "val", root=args.data_root, keys=("vis", "layout", "targets_pos", "targets_vec"))
-    verdict_data = ds.TrajData(verdict_names, "val", root=args.data_root, with_oracle=False)
-    verdict_lab = ds.load_labels(verdict_names, "val", root=args.data_root, keys=("vis", "layout", "targets_pos", "targets_vec"))
-    test_data = ds.TrajData(test_names, "eval", root=args.data_root, with_oracle=False)
-    test_lab = ds.load_labels(test_names, "eval", root=args.data_root, keys=("vis", "layout", "targets_pos", "targets_vec"))
-    tune_idx = list(range(len(tune_names)))
-    verdict_idx = list(range(len(verdict_names)))
-    test_idx = list(range(len(test_names)))
+    jpath = os.path.abspath(args.judge)
+    judge, jinfo = _load_judge(jpath, dev, man["sha256"])
+    if os.path.basename(os.path.dirname(jpath)) != "judge_plateau":
+        print(f"WARNING: --judge {jpath} is not the plateau judge (runs_mm/judge_plateau/judge.pt)", flush=True)
+    jinfo["sha256"] = _sha256_file(jpath)
 
-    jpath = args.judge or selected_judge_path()
-    judge, jinfo = _load_judge(jpath, dev)
+    os.makedirs(args.out_dir, exist_ok=True)
+    cache = PartCache(os.path.join(args.out_dir, "parts"), {
+        "cache_version": CACHE_VERSION,
+        "code_sha256": _sha256_file(os.path.abspath(__file__)),
+        "judge": jpath, "judge_sha256": jinfo["sha256"],
+        "manifest_sha256": man["sha256"], "dev": dev.type, "bs_traj": args.bs_traj,
+        "t0s": list(T0S), "horizon": HORIZON,
+    })
 
-    models_bh = {str(s): _load_model(os.path.join(args.runs_root, f"mm_Bh_s{s}"), dev)[0] for s in args.seeds}
-    models_e = {str(s): _load_model(os.path.join(args.runs_root, f"mm_E_s{s}"), dev)[0] for s in args.seeds}
+    def load_runs(variant: str, seeds) -> dict[str, tuple[MMWorldModel, str]]:
+        out = {}
+        for s in seeds:
+            rd = os.path.abspath(os.path.join(args.runs_root, f"mm_{variant}_s{s}"))
+            out[str(s)] = (_load_model(rd, dev, man["sha256"])[0], os.path.join(rd, "ckpt_final.pt"))
+        return out
+
+    test_sp = _Split("test", test_names, "eval", args.data_root)
+
+    # 0. Stage 0 gate: Bh-real on full TEST, seed 0, must reproduce the official pilot number
+    stage0 = None
+    if not args.skip_stage0:
+        assert args.n_test is None, "Stage 0 needs the full TEST split (drop --n_test, or pass --skip_stage0 for smoke)"
+        bh0 = load_runs("Bh", [0])
+        r0 = _eval_seeds(cache, test_sp, "Bh_real", bh0, judge, dev, "baseline", True, {}, args.bs_traj)["0"]
+        stage0 = stage0_check(r0["metrics"])
+        stage0["ckpt"] = bh0["0"][1]
+        stage0["judge"] = jinfo
+        with open(os.path.join(args.out_dir, "stage0_gate.json"), "w") as f:
+            json.dump(stage0, f, indent=2)
+        print(f"STAGE0 {'PASSED' if stage0['passed'] else 'FAILED'}: {json.dumps(stage0['got_pp'])} vs ref "
+              f"{json.dumps(stage0['ref_pp'])} (diff pp {json.dumps(stage0['diff_pp'])}, tol {STAGE0_TOL_PP})", flush=True)
+        if not stage0["passed"]:
+            print("STAGE0 FAILED: stopping before any tuning.", flush=True)
+            sys.exit(3)
+        del bh0
+        if args.stage0_only:
+            return
+
+    tune_sp = _Split("tune", tune_names, "val", args.data_root)
+    verdict_sp = _Split("verdict", verdict_names, "val", args.data_root)
+
+    models_bh = load_runs("Bh", args.seeds)
+    models_e = load_runs("E", args.seeds)
+    seeds = [str(s) for s in args.seeds]
 
     val_res, test_res, sel_params, tune_logs = {}, {}, {}, {}
+    ev = lambda sp, label, md, meth, ro, cfg, anat=False: _eval_seeds(cache, sp, label, md, judge, dev, meth, ro, cfg, args.bs_traj, anat)
 
     # 1. Baselines + controls + (a) anatomy — ALL strictly on VERDICT (400 trajs, zero overlap with TUNE)
-    bh_norm_val_raw = {
-        s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "baseline", real_only=False, bs_traj=args.bs_traj, collect_anatomy=True)
-        for s, m in models_bh.items()
-    }
+    bh_norm_val_raw = ev(verdict_sp, "Bh_normal", models_bh, "baseline", False, {}, True)
     val_res["Bh_normal"] = _pool_seeds(bh_norm_val_raw)
     anat_avg = {}
     for lo_, hi_ in HBINS:
         hb = f"h{lo_}_{hi_}"
-        keys_a = list(bh_norm_val_raw[str(args.seeds[0])]["anatomy"][hb].keys())
+        keys_a = list(bh_norm_val_raw[seeds[0]]["anatomy"][hb].keys())
         anat_avg[hb] = {
             ka: float(np.nanmean([bh_norm_val_raw[s]["anatomy"][hb][ka] for s in bh_norm_val_raw]))
             for ka in keys_a
@@ -1033,51 +1229,32 @@ def main():
     anat_avg["h51_100_global_mean_shift_logit_bias"] = float(
         np.nanmean([bh_norm_val_raw[s]["anatomy"].get("h51_100_global_mean_shift_logit_bias", float("nan")) for s in bh_norm_val_raw])
     )
-
-    val_res["Bh_real"] = _pool_seeds({
-        s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "baseline", real_only=True, bs_traj=args.bs_traj)
-        for s, m in models_bh.items()
-    })
-    val_res["E_div_real_E"] = _pool_seeds({
-        s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "e_div_real", real_only=True, bs_traj=args.bs_traj)
-        for s, m in models_e.items()
-    })
-    val_res["E_div_real_Bh"] = _pool_seeds({
-        s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "e_div_real", real_only=True, bs_traj=args.bs_traj)
-        for s, m in models_bh.items()
-    })
+    val_res["Bh_real"] = _pool_seeds(ev(verdict_sp, "Bh_real", models_bh, "baseline", True, {}))
+    val_res["E_div_real_E"] = _pool_seeds(ev(verdict_sp, "E_div_real_E", models_e, "e_div_real", True, {}))
+    val_res["E_div_real_Bh"] = _pool_seeds(ev(verdict_sp, "E_div_real_Bh", models_bh, "e_div_real", True, {}))
 
     # 2. Tune (b) NormBank + Div-MMR on TUNE (100) ONLY, then score winning config on disjoint VERDICT (400) ONLY
     for lbl, ro in (("NormBank_DivMMR_normal", False), ("NormBank_DivMMR_real", True)):
         tau_grid = [{"tau": t, "delta_min": 0, "lambda_div": 0.0} for t in grids["normbank_tau"]]
-        best_tau_cfg, _, tlog1 = _tune_on_val(models_bh, judge, tune_data, tune_lab, tune_idx, dev, "normbank_div_mmr", ro, tau_grid, args.bs_traj)
+        best_tau_cfg, _, tlog1 = _tune_on_val(cache, tune_sp, lbl, models_bh, judge, dev, "normbank_div_mmr", ro, tau_grid, args.bs_traj)
         mmr_grid = [{"tau": best_tau_cfg["tau"], **g} for g in grids["div_mmr"]]
-        best_cfg, _, tlog2 = _tune_on_val(models_bh, judge, tune_data, tune_lab, tune_idx, dev, "normbank_div_mmr", ro, mmr_grid, args.bs_traj)
-        verdict_pool = _pool_seeds({
-            s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "normbank_div_mmr", real_only=ro, params=best_cfg, bs_traj=args.bs_traj)
-            for s, m in models_bh.items()
-        })
-        sel_params[lbl], val_res[lbl], tune_logs[lbl] = best_cfg, verdict_pool, tlog1 + tlog2
+        best_cfg, _, tlog2 = _tune_on_val(cache, tune_sp, lbl, models_bh, judge, dev, "normbank_div_mmr", ro, mmr_grid, args.bs_traj)
+        val_res[lbl] = _pool_seeds(ev(verdict_sp, lbl, models_bh, "normbank_div_mmr", ro, best_cfg))
+        sel_params[lbl], tune_logs[lbl] = best_cfg, tlog1 + tlog2
 
     # 3. Tune (d) Prefix-TTT on TUNE (100) ONLY, then score winning config on disjoint VERDICT (400) ONLY
     for lbl, ro in (("Prefix_TTT_normal", False), ("Prefix_TTT_real", True)):
-        best_cfg, _, tlog = _tune_on_val(models_bh, judge, tune_data, tune_lab, tune_idx, dev, "prefix_ttt", ro, grids["prefix_ttt"], args.bs_traj)
-        verdict_pool = _pool_seeds({
-            s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "prefix_ttt", real_only=ro, params=best_cfg, bs_traj=args.bs_traj)
-            for s, m in models_bh.items()
-        })
-        sel_params[lbl], val_res[lbl], tune_logs[lbl] = best_cfg, verdict_pool, tlog
+        best_cfg, _, tlog = _tune_on_val(cache, tune_sp, lbl, models_bh, judge, dev, "prefix_ttt", ro, grids["prefix_ttt"], args.bs_traj)
+        val_res[lbl] = _pool_seeds(ev(verdict_sp, lbl, models_bh, "prefix_ttt", ro, best_cfg))
+        sel_params[lbl], tune_logs[lbl] = best_cfg, tlog
 
     # 4. Tune (e) Tape-Bayes on TUNE (100) ONLY, then score winning config on disjoint VERDICT (400) ONLY
-    best_cfg, _, tlog = _tune_on_val(models_bh, judge, tune_data, tune_lab, tune_idx, dev, "tape_bayes", True, grids["tape_bayes"], args.bs_traj)
-    verdict_pool = _pool_seeds({
-        s: evaluate_method(m, judge, verdict_data, verdict_lab, verdict_idx, dev, "tape_bayes", real_only=True, params=best_cfg, bs_traj=args.bs_traj)
-        for s, m in models_bh.items()
-    })
-    sel_params["Tape_Bayes"], val_res["Tape_Bayes"], tune_logs["Tape_Bayes"] = best_cfg, verdict_pool, tlog
+    best_cfg, _, tlog = _tune_on_val(cache, tune_sp, "Tape_Bayes", models_bh, judge, dev, "tape_bayes", True, grids["tape_bayes"], args.bs_traj)
+    val_res["Tape_Bayes"] = _pool_seeds(ev(verdict_sp, "Tape_Bayes", models_bh, "tape_bayes", True, best_cfg))
+    sel_params["Tape_Bayes"], tune_logs["Tape_Bayes"] = best_cfg, tlog
 
-    # 5. Evaluate locked validation pass mark strictly on VERDICT (400) — NEVER uses TUNE or TEST
-    verdicts = evaluate_pass_mark(val_res)
+    # 5. Locked pass mark strictly on VERDICT (400) — NEVER uses TUNE or TEST
+    verdicts = evaluate_pass_mark(val_res, seeds)
 
     # 6. Evaluate winning TUNE configs ONCE on TEST (1,000) — reporting alongside ONLY
     test_specs = [
@@ -1092,16 +1269,17 @@ def main():
         ("Tape_Bayes", models_bh, "tape_bayes", True, sel_params["Tape_Bayes"]),
     ]
     for lbl, md, meth, ro, cfg in test_specs:
-        test_res[lbl] = _pool_seeds({
-            s: evaluate_method(m, judge, test_data, test_lab, test_idx, dev, meth, real_only=ro, params=cfg, bs_traj=args.bs_traj)
-            for s, m in md.items()
-        })
+        test_res[lbl] = _pool_seeds(ev(test_sp, lbl, md, meth, ro, cfg))
 
     out = {
         "seeds": args.seeds,
         "judge": jinfo,
+        "stage0": stage0,
+        "stage0_skipped": bool(args.skip_stage0),
         "t0s": list(T0S),
         "horizon": HORIZON,
+        "e_div_real_gen_seeds": {s: e_div_gen_seed(s) for s in seeds},
+        "pass_mark_rule": PASS_MARK_RULE,
         "val_split_path": args.val_split_json,
         "val_split_sha256": split["split_sha256"],
         "n_tune": len(tune_names),
@@ -1114,19 +1292,20 @@ def main():
         "tune_logs": tune_logs,
         "val": val_res,
         "verdicts": verdicts,
+        "winner": verdicts["winner"],
         "test": test_res,
-        "minutes": (time.time() - t_start) / 60.0,
+        "minutes_this_invocation": (time.time() - t_start) / 60.0,
     }
-    os.makedirs(args.out_dir, exist_ok=True)
     jout = os.path.join(args.out_dir, "mm_item1_results.json")
     mout = os.path.join(args.out_dir, "mm_item1_pass_table.md")
-    with open(jout, "w") as f:
+    with open(jout + ".tmp", "w") as f:
         json.dump(out, f, indent=2)
+    os.replace(jout + ".tmp", jout)
     md = format_pass_table(out)
     with open(mout, "w") as f:
         f.write(md)
     print(md)
-    print(f"ITEM1_EVAL_DONE -> {jout}, {mout} ({out['minutes']:.1f} min)")
+    print(f"ITEM1_EVAL_DONE -> {jout}, {mout} ({out['minutes_this_invocation']:.1f} min this invocation)")
 
 
 if __name__ == "__main__":

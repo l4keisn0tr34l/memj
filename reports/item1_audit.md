@@ -1,5 +1,7 @@
 # Audit: `pilot_mm/item1_eval.py` (zero-training drift fixes), before the GPU run
 
+> **Update (1 Jan 2027): all proposed fixes were applied on `icwm-item1`, together with the new locked pass mark and the Stage 0 gate; see "Fixes applied" at the end. The findings below describe the code as first audited (`cfa61f8`).**
+
 **Date:** 1 Jan 2027 · **Audited:** `origin/next-steps` @ `cfa61f8` (worktree `/home/aarnav/attjep-item1`, branch `icwm-item1`) · **Reference:** `e8fd2b0` (code that trained Bh/E s0–s2)
 **Mode:** audit only. CPU only (`CUDA_VISIBLE_DEVICES=""`, `nice -n 19`, `OMP_NUM_THREADS=2`). No code changed. Checkpoints, judge and data were read by absolute path from `/home/aarnav/attjep`. Scratch scripts are in `/tmp/claude-1000/s/981139713693/scratchpad/`.
 
@@ -149,3 +151,36 @@ Balanced accuracy = ½(`wall_rec_all` + `free_rec_all`). That is `_bal_from` at 
 4. Launcher: pass `--judge /home/aarnav/attjep/runs_mm/judge_plateau/judge.pt` and absolute `--runs_root` and `--data_root`. Add manifest-sha asserts for the checkpoints and judge.
 5. Fix the docstring smoke command (`:33`, `--n_val` → `--n_tune/--n_verdict`).
 6. Decide, as a design question for you, whether the pass mark gets a noise margin and how a single winner is picked if several pass.
+
+---
+
+## Fixes applied (1 Jan 2027, approved by the user; not run on the GPU yet)
+
+### Locked pass mark (fixed before any results; also in the `item1_eval.py` docstring and `PASS_MARK_RULE`)
+Measured on VERDICT (400), h51–100, paired by seed (seed s of a method uses the Bh seed-s weights; its pair is Bh_real seed s). A method passes only if all three hold:
+- **(a)** its balanced accuracy beats Bh_real in **all 3 seeds**, **and** the mean paired gain is greater than **2 × the SD (ddof = 1)** of the per-seed gains;
+- **(b)** its hit rate beats Bh_real in **all 3 seeds**;
+- **(c)** its balanced accuracy beats the **stronger E-div-real control** in **all 3 seeds**. The stronger control is whichever of E_div_real_E / E_div_real_Bh has the higher mean-over-seeds VERDICT h51–100 balanced accuracy; it is then compared per seed.
+
+If several methods pass, the winner is the one with the **largest mean balanced gain** over Bh_real. Every method's results (per-seed gains, mean ± SD, which of a/b/c failed) are reported either way. The rule needs exactly 3 seeds; with fewer, nothing can pass. Code: `evaluate_pass_mark`; output keys `verdicts.methods`, `verdicts.winner`.
+
+### Stage 0 gate
+Runs first: Bh-real on the full TEST split (1,000 episodes) for Bh seed 0. It must reproduce **80.847 / 76.024** (raw / balanced, h1–100) within **±0.1 pp**, or the script writes `stage0_gate.json` and exits with code 3 before any tuning. The Stage 0 result is cached and reused as the TEST `Bh_real` seed-0 entry. Also available on its own: `--stage0_only` / `scripts/run_item1_eval.sh --stage0-only`. `--skip_stage0` is for smoke runs only and is stamped in the output.
+
+### Other fixes
+| Fix | Where |
+|---|---|
+| `.float()` on every selection score (baseline, NormBank, Div-MMR, Prefix-TTT calibration and correction, Tape-Bayes scores, anatomy), inside `_select_topk_from_scores` / `_select_div_mmr`, and on the Tape-Bayes `quantile` input (B1) | `item1_eval.py` |
+| Resume: each (split, method, config, seed) result is written atomically to `<out_dir>/parts/` as soon as it finishes. A part is reused only if its signature matches (code sha, checkpoint, judge path + sha, episode-list sha, method, params, generator seed, anatomy flag, device, batch size, T0S, horizon), so a rerun skips finished parts (S1) | `PartCache`, `_eval_seeds` |
+| `--judge` is required (no cwd-relative fallback). Both launchers pass the plateau judge explicitly: `run_item1_eval.sh` (`JUDGE`, absolute `RUNS_ROOT` / `DATA_ROOT`) and `remote_run_plan.sh` (`JUDGE_PATH`, also for its `val_eval` / `test_eval` calls). The script warns if the judge is not `judge_plateau`. | `main`, `scripts/` |
+| Manifest-sha asserts for all checkpoints and for the judge | `_load_model`, `_load_judge` |
+| E-div-real generator seed = 1000 + training seed: fixed, logged in `e_div_real_gen_seeds`, and the same for the E and Bh weights of one seed, so the two controls stay paired | `e_div_gen_seed` |
+| Docstring smoke command fixed (`--n_tune/--n_verdict`, `--skip_stage0`, explicit `--judge`). CPU thread count follows `OMP_NUM_THREADS`. | docstring, `main` |
+| Tests: new pass mark (all branches and the winner), Stage 0 thresholds, E-div seeds, cache resume and invalidation, Tape-Bayes with bf16 scores | `tests_mm/test_next_steps.py` |
+
+### Verification (CPU only)
+- Unit tests pass.
+- Smoke run (seed 0, 2/2/2 episodes, fast grid, `--skip_stage0`): exit 0. The same command rerun skipped all 25 parts and recomputed none.
+- Stage 0 on a 2-episode TEST list (in-memory truncation): with the real reference it FAILED as expected (exit 3, before any tuning). With the reference set to the 2-episode value it PASSED, and the Stage 0 part was reused by the TEST step. Its TEST numbers equal the smoke run's.
+- Tape-Bayes under imitated CUDA bf16 now runs (it crashed before).
+- Expected GPU time is unchanged (≈ 9–10 h on an idle 3060 Ti), plus about 9 min for Stage 0 up front, which is then reused.
