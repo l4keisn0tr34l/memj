@@ -82,4 +82,22 @@ Tolerances: **fp32: loss relative 1e-6, gradient error 1e-5. fp64: 1e-12 and 1e-
 In fp64, 1-chunk `loss_backward_exact` and `compute_loss().backward()` are exactly equal (error 0). The fp32 numbers
 include the 4-thread run-to-run noise described under test 1.
 
-<!-- TEST4 -->
+## Test 4: GPU smoke, 200 steps at --rollout_starts 2 --rollout_len 32 (PASSED)
+
+Command (chain env: MM_DATA, PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True, /home/aarnav/attjep/.venv):
+`python -m pilot_mm.train --variant {A,Bh} --seed 0 --steps 200 --lm 0 --rollout_starts 2 --rollout_len 32 --out /tmp/l32smoke`.
+With --steps 200 the Bh schedule runs soft (steps 0-39), narrowing (40-99) and hard (100-199) in the 50k run's proportions. The first 100 steps include warmup, and the total includes start-up and the final val pass.
+
+| variant | s/step, steps 1-100 | s/step, whole run (train_seconds/200) | peak VRAM allocated (MiB) | peak nvidia-smi used (MiB) | OOM fallback fired | 50k h at steps 1-100 rate | 50k h at whole-run rate (incl. start-up, val) |
+|---|---|---|---|---|---|---|---|
+| A | 1.035 | 1.051 | 4024 | 5270 | no | 14.4 | 14.6 |
+| Bh | 4.245 | 2.984 | 6126 | 7516 | no | 59.0 | 41.4 |
+
+Bh logged steps (k_train, chunks): step 0: k 1001, chunks 4; step 100: k 8, chunks 1
+
+meta.json: recipe rollout_starts/rollout_len = 2/32 and args record both flags; run names mm_A_L32_s0, mm_Bh_L32_s0.
+Scoring path: `pilot_mm.test_eval <run> --judge /home/aarnav/attjep/runs_mm/judge_plateau/judge.pt --n 2` ran on both smoke checkpoints; modes A: freerun, onestep; Bh: freerun, onestep, freerun_real_only (Bh gets the real-only mode).
+Seed-0 reference at L4 (16 x 4, 50k steps): mm_A_s0 4.71 h (0.324 s/step median), peak 4,273 MiB; mm_Bh_s0 8.94 h, peak 6,414 MiB. For Bh the steps 1-100 rate covers soft + narrowing only (slower than hard).
+
+/tmp/l32smoke was deleted after this summary; numbers are in logs_l32/smoke_results.json (not committed).
+
