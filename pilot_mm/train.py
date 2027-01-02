@@ -122,7 +122,9 @@ def val_loss(model, val_batches, R, dev):
     return tot
 
 
-def run_name(variant, seed, lm):
+def run_name(variant, seed, lm, rollout_starts=RECIPE["rollout_starts"], rollout_len=RECIPE["rollout_len"]):
+    if (rollout_starts, rollout_len) != (RECIPE["rollout_starts"], RECIPE["rollout_len"]):
+        return f"mm_{variant}_L{rollout_len}_s{seed}"      # longer-rollout runs never overwrite the recipe runs
     return f"mm_{variant}_s{seed}"
 
 
@@ -140,10 +142,12 @@ def main(argv=None):
     ap.add_argument("--snap_at", default="")
     ap.add_argument("--stop_at", type=int, default=None)
     ap.add_argument("--train_traj", type=int, default=None, help="smoke test only: use a slice")
+    ap.add_argument("--rollout_starts", type=int, default=RECIPE["rollout_starts"], help="rollouts per trajectory")
+    ap.add_argument("--rollout_len", type=int, default=RECIPE["rollout_len"], help="steps per rollout")
     args = ap.parse_args(argv)
     snaps = {int(x) for x in args.snap_at.split(",") if x}
-    R = dict(RECIPE)
-    name = run_name(args.variant, args.seed, args.lm)
+    R = dict(RECIPE, rollout_starts=args.rollout_starts, rollout_len=args.rollout_len)
+    name = run_name(args.variant, args.seed, args.lm, args.rollout_starts, args.rollout_len)
     rdir = os.path.join(args.out, name)
     os.makedirs(rdir, exist_ok=True)
     if os.path.exists(os.path.join(rdir, "train_done.json")):
