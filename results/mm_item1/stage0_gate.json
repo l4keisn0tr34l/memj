@@ -1,0 +1,23 @@
+{
+  "ref_pp": {
+    "tile_all_h1_100": 80.84700000000001,
+    "bal_all_h1_100": 76.024
+  },
+  "got_pp": {
+    "tile_all_h1_100": 80.84338280263137,
+    "bal_all_h1_100": 76.01755115860453
+  },
+  "diff_pp": {
+    "tile_all_h1_100": -0.003617197368632752,
+    "bal_all_h1_100": -0.006448841395467753
+  },
+  "tol_pp": 0.1,
+  "passed": true,
+  "ckpt": "/home/aarnav/attjep/runs_mm/mm_Bh_s0/ckpt_final.pt",
+  "judge": {
+    "path": "/home/aarnav/attjep/runs_mm/judge_plateau/judge.pt",
+    "steps": 47000,
+    "nonplateau_allowed": false,
+    "sha256": "390caf45a28fa1be3a70b10687f4c914ecda9e86fa6f3391d8be6f0182eb7c93"
+  }
+}
